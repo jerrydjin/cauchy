@@ -13,7 +13,10 @@
   number, so “Sections 4 and 6” and “Subsections 2.1–2.2” each locate both.
 - No wrong link. A wrong link is a hover that would open a citation span
   whose detector hit is in the index, or a printed reference resolved to a
-  different indexed statement.
+  different indexed statement. An HTML equation anchor whose number is not
+  printed is aligned to the single equation tag in its PDF sentence; opening
+  any other indexed statement there is a wrong link. A resolved alignment is
+  reported on its own line and is not an answer-key match.
 - No indexed statement that the HTML does not declare, unless the PDF text
   prints that statement as a heading. A heading starts a line: "Proposition
   3.2.", "Proposition 3.2 (Name)", "Proposition 3.2:", or "3.2. Proposition."
@@ -31,6 +34,8 @@ import time
 from collections import defaultdict
 
 from cauchy_logic import (
+    EQUATION,
+    Match,
     OutlineNode,
     PageSnapshot,
     StatementIndex,
@@ -38,6 +43,8 @@ from cauchy_logic import (
     _external_citation_spans,
     _number_sort_key,
     all_references,
+    ascii_ligatures,
+    best_reference,
     build_statement_index,
     declaration_matches,
     _explicit_section_number,
@@ -51,7 +58,7 @@ from cauchy_logic import (
     section_mention_patterns,
     structural_query,
 )
-from ground_truth import IN_SCOPE, PaperTruth
+from ground_truth import IN_SCOPE, SNIPPET_MARK, PaperTruth
 from pdf_extract import equation_label_x
 
 PASS_MIN_RESOLUTION = 0.90
@@ -461,6 +468,240 @@ def _printed_equation_tags(truth: PaperTruth, pages: list[dict], index: Statemen
     }
 
 
+# Same equation patterns as ReferenceDetector / cauchy_logic.detection.
+# The parenthesis pattern is applied before the statement-word rewrite so a
+# printed "(4)" still counts as a tag; best_reference then says what the app
+# opens there. "Equation 4" is the capital-only word form from detection().
+_ALIGN_EQUATION = re.compile(EQUATION)
+_ALIGN_EQUATION_WORD = re.compile(r"\bEquation\s+([A-Z](?:\.\d+)+|\d+(?:\.\d+)*)\b")
+_ALIGN_WORD = re.compile(r"[A-Za-z\ufb00\ufb01\ufb02\ufb03\ufb04]{3,}")
+_ALIGN_BREAK = re.compile(r"[.?!](?=\s+[A-Z])")
+
+
+def _raw_equation_tags(text: str) -> list[Match]:
+    """Equation tags the way the detector matches them, before a statement word rewrites the parenthesis."""
+    bare = part_letter_bases(text)
+    found: list[Match] = []
+    for match in _ALIGN_EQUATION.finditer(text):
+        number = match.group(1)
+        if match.group(2) and "." not in number and number not in bare:
+            continue
+        found.append(Match("equation", number, match.start(), match.end(), match.group(0)))
+    for match in _ALIGN_EQUATION_WORD.finditer(text):
+        start, end = match.start(), match.end()
+        if any(other.start <= start and end <= other.end for other in found):
+            continue
+        found.append(Match("equation", match.group(1), start, end, match.group(0)))
+    found.sort(key=lambda item: (item.start, item.end))
+    return found
+
+
+def _align_words(text: str) -> list[str]:
+    return [ascii_ligatures(word).lower() for word in _ALIGN_WORD.findall(text)]
+
+
+def _align_phrase(snippet: str) -> tuple[list[str], list[str]] | None:
+    """Up to five words on each side of this mention, not crossing another tag."""
+    if SNIPPET_MARK not in snippet:
+        return None
+    before, _own, after = snippet.split(SNIPPET_MARK, 2)
+    after = re.split(r"\(\s*[A-Za-z0-9]", after, maxsplit=1)[0]
+    before = re.split(r"[A-Za-z0-9]\s*\)", before)[-1]
+    before_words = _align_words(before)[-5:]
+    # The tag pattern swallows a leading "Equation", so it is not a neighbor.
+    if before_words and before_words[-1] in {"equation", "eq"}:
+        before_words = before_words[:-1]
+    after_words = _align_words(after)[:5]
+    if len(before_words) + len(after_words) < 4:
+        return None
+    return before_words, after_words
+
+
+def _align_tokens(text: str) -> list[tuple]:
+    """Breaks, equation tags, and words in reading order. Words inside a tag are dropped."""
+    cites = _citation_spans(text)
+    events: list[tuple] = []
+    for match in _ALIGN_BREAK.finditer(text):
+        events.append((match.start(), 0, "break", "", match.start(), match.end()))
+    for tag in _raw_equation_tags(text):
+        if _inside(cites, tag.start, tag.end):
+            continue
+        events.append((tag.start, 1, "tag", tag.number, tag.start, tag.end))
+    for match in _ALIGN_WORD.finditer(text):
+        events.append((
+            match.start(), 2, "word", ascii_ligatures(match.group(0)).lower(), match.start(), match.end(),
+        ))
+    events.sort(key=lambda item: (item[0], item[1]))
+    tags = [item for item in events if item[2] == "tag"]
+    cleaned = []
+    for item in events:
+        if item[2] == "word" and any(tag[4] <= item[0] < tag[5] for tag in tags):
+            continue
+        cleaned.append(item)
+    return cleaned
+
+
+def _align_sentences(tokens: list[tuple]) -> list[list[tuple]]:
+    groups: list[list[tuple]] = []
+    current: list[tuple] = []
+    for token in tokens:
+        if token[2] == "break":
+            if current:
+                groups.append(current)
+                current = []
+            continue
+        current.append(token)
+    if current:
+        groups.append(current)
+    return groups
+
+
+def _phrase_hits(tokens: list[tuple], before: list[str], after: list[str]) -> list[int]:
+    """Tag indexes whose neighboring words equal the phrase.
+
+    A period may sit between the words and the tag. Another equation tag ends
+    the neighborhood, so the phrase cannot jump across a second tag. Linear in
+    the page: each tag looks at a fixed number of neighbor words.
+    """
+    found = []
+    if len(before) + len(after) < 4:
+        return found
+    for index, token in enumerate(tokens):
+        if token[2] != "tag":
+            continue
+        left: list[str] = []
+        for item in reversed(tokens[:index]):
+            if item[2] == "tag":
+                break
+            if item[2] == "word":
+                left.append(item[3])
+            if len(left) >= len(before):
+                break
+        left.reverse()
+        right: list[str] = []
+        for item in tokens[index + 1 :]:
+            if item[2] == "tag":
+                break
+            if item[2] == "word":
+                right.append(item[3])
+            if len(right) >= len(after):
+                break
+        if len(left) < len(before) or len(right) < len(after):
+            continue
+        if before and left[-len(before) :] != before:
+            continue
+        if after and right[: len(after)] != after:
+            continue
+        found.append(index)
+    return found
+
+
+def _empty_alignment() -> dict:
+    return {
+        "resolved": 0,
+        "missed": 0,
+        "wrong_links": 0,
+        "ambiguous": 0,
+        "unmatched": 0,
+        "examples": [],
+        "drop_resolved": {},
+        "drop_wrong": {},
+        "wrong_examples": {},
+    }
+
+
+def _printed_tag_alignments(truth: PaperTruth, pages: list[dict], index: StatementIndex, profile: str) -> dict:
+    """Align an HTML equation anchor to the one printed tag in its sentence.
+
+    Only an in-scope equation mention whose anchor is an equation id and whose
+    number is not printed anywhere in the PDF. The sentence must show exactly
+    one equation tag, and the phrase around the anchor must hit that tag once.
+    best_reference at the tag is the link the app opens. The right equation is
+    resolved on this line, not as an answer-key match. A different indexed
+    statement is a wrong link. Anything else stays an extraction miss.
+    """
+    report = _empty_alignment()
+    folded = ascii_ligatures("\n".join(page["text"] for page in pages))
+    page_tokens = []
+    page_sentences = []
+    for page in pages:
+        tokens = _align_tokens(page["text"])
+        page_tokens.append(tokens)
+        page_sentences.append(_align_sentences(tokens))
+    classified: list[tuple] = []
+    for mention in truth.mentions:
+        if mention.kind != "equation" or mention.in_citation or ".E" not in (mention.anchor or ""):
+            continue
+        number = mention.number
+        if re.search(rf"\(\s*{re.escape(number)}[a-z]?\s*\)", folded):
+            continue
+        if re.search(rf"\bEquation\s+{re.escape(number)}\b", folded):
+            continue
+        phrase = _align_phrase(mention.snippet)
+        if phrase is None:
+            report["unmatched"] += 1
+            continue
+        before, after = phrase
+        hits = []
+        for page_index, tokens in enumerate(page_tokens):
+            stream: list[tuple] = []
+            owned: list[list[tuple] | None] = []
+            for group in page_sentences[page_index]:
+                for token in group:
+                    stream.append(token)
+                    owned.append(group)
+                stream.append((0, 0, "break", "", 0, 0))
+                owned.append(None)
+            for token_index in _phrase_hits(stream, before, after):
+                hits.append((page_index, owned[token_index], stream[token_index]))
+        if len(hits) != 1:
+            report["ambiguous" if hits else "unmatched"] += 1
+            continue
+        page_index, group, token = hits[0]
+        tags = [item for item in group if item[2] == "tag"]
+        if len(tags) != 1 or tags[0][3] != token[3] or token[3] == number:
+            report["ambiguous"] += 1
+            continue
+        classified.append((mention, page_index, token))
+    spans: dict[tuple, list] = defaultdict(list)
+    for mention, page_index, token in classified:
+        spans[(page_index, token[4], token[5])].append((mention, page_index, token))
+    drop_resolved: dict[tuple[str, str], int] = defaultdict(int)
+    drop_wrong: dict[tuple[str, str], int] = defaultdict(int)
+    wrong_examples: dict[tuple[str, str], list] = defaultdict(list)
+    for group in spans.values():
+        if len(group) != 1:
+            report["ambiguous"] += len(group)
+            continue
+        mention, page_index, token = group[0]
+        printed = token[3]
+        opened = best_reference(pages[page_index]["text"], token[4], profile)
+        key = ("equation", mention.number)
+        contains = opened is not None and opened.start <= token[4] < opened.end
+        indexed = contains and index.lookup(opened.kind, opened.number) is not None
+        if contains and opened.kind == "equation" and opened.number == printed and indexed:
+            report["resolved"] += 1
+            drop_resolved[key] += 1
+            _add(report["examples"], f"HTML equation {mention.number} aligned to printed ({printed})")
+            continue
+        if indexed:
+            report["wrong_links"] += 1
+            drop_wrong[key] += 1
+            example = (
+                f"p.{page_index + 1} HTML equation {mention.number} aligned to printed ({printed}) "
+                f"opened {opened.kind} {opened.number}"
+            )
+            wrong_examples[key].append(example)
+            _add(report["examples"], example)
+            continue
+        report["missed"] += 1
+        _add(report["examples"], f"HTML equation {mention.number} saw printed ({printed}), which did not open")
+    report["drop_resolved"] = dict(drop_resolved)
+    report["drop_wrong"] = dict(drop_wrong)
+    report["wrong_examples"] = {key: value for key, value in wrong_examples.items()}
+    return report
+
+
 def score_profile(
     truth: PaperTruth,
     pages: list[dict],
@@ -484,7 +725,11 @@ def score_profile(
     missed = 0
     wrong = 0
     extraction_misses = 0
+    equation_misses = 0
+    applied_resolved = 0
+    applied_wrong = 0
     examples: dict[str, list] = {"missed": [], "wrong": [], "citation": []}
+    aligned = _printed_tag_alignments(truth, pages, index, profile)
     questions = _section_questions(truth, pages, structure)
     section_cache = {item["number"]: item["ok"] for item in questions["probed"]}
     for number in {item[1] for item in grouped if item[0] == "section"}:
@@ -499,7 +744,17 @@ def score_profile(
 
     for (kind, number), html_count in sorted(grouped.items()):
         hits = _hits_for(pages, kind, number)
-        extraction_misses += max(0, html_count - len(hits))
+        shortfall = max(0, html_count - len(hits))
+        key = (kind, number)
+        take_resolved = min(aligned["drop_resolved"].get(key, 0), shortfall)
+        take_wrong = min(aligned["drop_wrong"].get(key, 0), shortfall - take_resolved)
+        extraction_misses += shortfall - take_resolved - take_wrong
+        applied_resolved += take_resolved
+        applied_wrong += take_wrong
+        wrong += take_wrong
+        for example in aligned["wrong_examples"].get(key, [])[:take_wrong]:
+            _add(examples["wrong"], example)
+        hit_misses = 0
         for page_index, start, end, surface in hits:
             if _inside(cites.get(page_index, []), start, end):
                 # The printed span is a citation. It is a wrong link only when
@@ -542,6 +797,7 @@ def score_profile(
                 _add(examples["wrong"], f"p.{page_index + 1} {surface!r} opened {bad.kind} {bad.number}")
                 continue
             missed += 1
+            hit_misses += 1
             if not covering:
                 reason = "detector missed it"
             elif index.lookup(kind, number) is None:
@@ -549,6 +805,8 @@ def score_profile(
             else:
                 reason = "detector labelled it differently and the label is not indexed"
             _add(examples["missed"], f"p.{page_index + 1} {surface!r}: {reason}")
+        if kind == "equation":
+            equation_misses += shortfall - take_resolved - take_wrong + hit_misses
 
     citation_detections = 0
     citation_links = 0
@@ -599,6 +857,16 @@ def score_profile(
     pdf_verified.sort(key=lambda item: (item["kind"], _number_sort_key(item["number"]), item["page"]))
     rejected_statements.sort(key=lambda item: (item["kind"], _number_sort_key(item["number"]), item["page"]))
     printed_tags = _printed_equation_tags(truth, prepared, index, profile)
+    # The gain is the alignments that left the extraction tally. A classified
+    # alignment that did not fit a shortfall stays out of this line.
+    printed_tag_aligned = {
+        "resolved": applied_resolved,
+        "missed": aligned["missed"],
+        "wrong_links": applied_wrong,
+        "ambiguous": aligned["ambiguous"],
+        "unmatched": aligned["unmatched"],
+        "examples": aligned["examples"],
+    }
 
     denominator = correct + missed + wrong + extraction_misses
     rate = 1.0 if denominator == 0 else correct / denominator
@@ -626,6 +894,8 @@ def score_profile(
         "false_declarations": false_keys[:12],
         "false_declaration_count": len(false_keys),
         "printed_equation_tags": printed_tags,
+        "printed_tag_aligned": printed_tag_aligned,
+        "equation_misses": equation_misses,
         "pdf_verified_declarations": pdf_verified,
         "pdf_verified_count": len(pdf_verified),
         "rejected_statement_declarations": rejected_statements,

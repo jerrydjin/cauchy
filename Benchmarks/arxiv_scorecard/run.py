@@ -634,6 +634,26 @@ def _fmt_rate(card: dict) -> str:
     return f"{card['resolution_rate']:.0%} ({card['correct']}/{card['denominator']})"
 
 
+def _aligned_line(rows: list[dict]) -> str:
+    """HTML equation anchors scored against the one tag printed in their sentence."""
+    resolved = missed = wrong = ambiguous = unmatched = 0
+    for row in rows:
+        item = row["profiles"]["main"].get("printed_tag_aligned") or {}
+        resolved += item.get("resolved", 0)
+        missed += item.get("missed", 0)
+        wrong += item.get("wrong_links", 0)
+        ambiguous += item.get("ambiguous", 0)
+        unmatched += item.get("unmatched", 0)
+    return (
+        f"Printed-tag aligned: {resolved} resolved, {missed} not opened, "
+        f"{wrong} wrong links, {ambiguous} skipped as ambiguous, {unmatched} unmatched. "
+        "An HTML equation anchor whose number is not printed is aligned when its PDF sentence "
+        "shows exactly one equation tag. Resolved alignments are removed from extraction misses "
+        "and are not answer-key matches. A link to a different indexed statement is a wrong link "
+        "and fails the paper. An alignment the app does not open stays a miss."
+    )
+
+
 def _printed_tag_line(rows: list[dict]) -> str:
     """Answer-key totals stay in the columns above. This line is only tags the HTML does not declare."""
     resolved = missed = wrong = 0
@@ -874,6 +894,8 @@ def _write_markdown(payload: dict) -> None:
         "",
         _printed_tag_line(random_rows),
         "",
+        _aligned_line(random_rows),
+        "",
         _search_blurb(random_rows),
         "",
         *_first_fail_lines(random_rows),
@@ -950,6 +972,11 @@ def _write_markdown(payload: dict) -> None:
             f"{main.get('printed_equation_tags', {}).get('resolved', 0)}/"
             f"{main.get('printed_equation_tags', {}).get('denominator', 0)} resolved, "
             f"{main.get('printed_equation_tags', {}).get('wrong_links', 0)} wrong links. "
+            f"Printed-tag aligned: "
+            f"{main.get('printed_tag_aligned', {}).get('resolved', 0)} resolved, "
+            f"{main.get('printed_tag_aligned', {}).get('ambiguous', 0)} ambiguous, "
+            f"{main.get('printed_tag_aligned', {}).get('missed', 0)} not opened, "
+            f"{main.get('printed_tag_aligned', {}).get('wrong_links', 0)} wrong links. "
             f"A model pass would send about {row['model_input']['estimated_input_tokens']} input tokens "
             f"across {row['model_input']['pages_that_would_call_the_model']} pages."
         )
@@ -991,6 +1018,86 @@ def _passes(rows: list[dict], profile: str) -> tuple[int, int]:
     return sum(row["profiles"][profile]["passes"] for row in scored), len(scored)
 
 
+def _cohort_rows(payload: dict, cohort: str) -> list[dict]:
+    rows = [row for row in payload["papers"] if row.get("profiles") and row.get("role") == "random"]
+    if cohort == "wide":
+        return rows
+    return [row for row in rows if row.get("cohort") == cohort]
+
+
+def _card_sum(rows: list[dict], field: str) -> int:
+    return sum(row["profiles"]["main"].get(field, 0) for row in rows)
+
+
+def _aligned_sum(rows: list[dict], field: str) -> int:
+    return sum((row["profiles"]["main"].get("printed_tag_aligned") or {}).get(field, 0) for row in rows)
+
+
+def _pdf_only(rows: list[dict]) -> tuple[int, int, int]:
+    resolved = missed = wrong = 0
+    for row in rows:
+        tags = row["profiles"]["main"].get("printed_equation_tags") or {}
+        resolved += tags.get("resolved", 0)
+        missed += tags.get("missed", 0)
+        wrong += tags.get("wrong_links", 0)
+    return resolved, resolved + missed + wrong, wrong
+
+
+def _score_table(base: dict, head: dict) -> str:
+    """One table from two harness JSON files scored on the same cache."""
+    lines = [
+        "| | main b47b362 | this branch |",
+        "|---|---:|---:|",
+    ]
+    labels = (("original", "dev"), ("wide", "wide"))
+    for cohort, label in labels:
+        before = _cohort_rows(base, cohort)
+        after = _cohort_rows(head, cohort)
+        base_pass, base_n = _passes(before, "main")
+        head_pass, head_n = _passes(after, "main")
+        lines.append(f"| {label} papers passing | {base_pass}/{base_n} | {head_pass}/{head_n} |")
+        lines.append(
+            f"| {label} refs resolved | {_card_sum(before, 'correct')}/{_card_sum(before, 'denominator')} "
+            f"| {_card_sum(after, 'correct')}/{_card_sum(after, 'denominator')} |"
+        )
+        base_equation = _card_sum(before, "equation_misses")
+        head_equation = _card_sum(after, "equation_misses")
+        if base_equation == 0 and not any(
+            "equation_misses" in row["profiles"]["main"] for row in before
+        ):
+            # The baseline harness predates the counter. Alignments are the only
+            # extraction refs removed, and they are equation misses.
+            base_equation = head_equation + _aligned_sum(after, "resolved") + _aligned_sum(after, "wrong_links")
+            base_cell = f"{base_equation} (reconstructed)"
+        else:
+            base_cell = str(base_equation)
+        lines.append(f"| {label} equation misses | {base_cell} | {head_equation} |")
+        lines.append(
+            f"| {label} printed-tag aligned | "
+            f"{_aligned_sum(before, 'resolved')} resolved, {_aligned_sum(before, 'ambiguous')} ambiguous, "
+            f"{_aligned_sum(before, 'missed')} not opened, {_aligned_sum(before, 'wrong_links')} wrong | "
+            f"{_aligned_sum(after, 'resolved')} resolved, {_aligned_sum(after, 'ambiguous')} ambiguous, "
+            f"{_aligned_sum(after, 'missed')} not opened, {_aligned_sum(after, 'wrong_links')} wrong |"
+        )
+        base_hit, base_den, base_wrong = _pdf_only(before)
+        head_hit, head_den, head_wrong = _pdf_only(after)
+        lines.append(
+            f"| {label} PDF-only tags | {base_hit}/{base_den} resolved, {base_wrong} wrong | "
+            f"{head_hit}/{head_den} resolved, {head_wrong} wrong |"
+        )
+        lines.append(
+            f"| {label} wrong links | {_card_sum(before, 'wrong_links')} | {_card_sum(after, 'wrong_links')} |"
+        )
+    before_ids = {row["id"]: row["profiles"]["main"]["passes"] for row in _cohort_rows(base, "wide")}
+    flipped = [
+        row["id"]
+        for row in _cohort_rows(head, "wide")
+        if before_ids.get(row["id"]) is True and row["profiles"]["main"]["passes"] is False
+    ]
+    lines.append(f"| pass to fail |  | {', '.join(flipped) if flipped else 'none'} |")
+    return "\n".join(lines)
+
+
 def main() -> None:
     global IDS_PATH, JSON_OUT, MD_OUT
     parser = argparse.ArgumentParser()
@@ -1000,7 +1107,18 @@ def main() -> None:
     parser.add_argument("--json-out", default="", help="write the scorecard JSON here")
     parser.add_argument("--markdown", default="", help="write the scorecard markdown here")
     parser.add_argument("--limit", type=int, default=0, help="score only the first N random papers")
+    parser.add_argument(
+        "--compare",
+        nargs=2,
+        metavar=("BASE", "HEAD"),
+        help="print the score table for two harness JSON files and exit",
+    )
     args = parser.parse_args()
+    if args.compare:
+        base = json.loads(Path(args.compare[0]).read_text())
+        head = json.loads(Path(args.compare[1]).read_text())
+        print(_score_table(base, head))
+        return
     if args.sample_wide:
         payload = sample_wide(_load_ids())
         WIDE_PATH.write_text(json.dumps(payload, indent=2) + "\n")
@@ -1061,6 +1179,22 @@ def main() -> None:
         cohort_main, cohort_n = _passes(subset, "main")
         cohort_both, _ = _passes(subset, "combined")
         print(f"COHORT {cohort} main {cohort_main}/{cohort_n} combined {cohort_both}/{cohort_n}", flush=True)
+        print(
+            f"  refs {_card_sum(subset, 'correct')}/{_card_sum(subset, 'denominator')} "
+            f"equation misses {_card_sum(subset, 'equation_misses')} "
+            f"wrong {_card_sum(subset, 'wrong_links')}",
+            flush=True,
+        )
+        print(f"  {_aligned_line(subset)}", flush=True)
+        print(f"  {_printed_tag_line(subset)}", flush=True)
+    print(
+        f"WIDE refs {_card_sum(random_rows, 'correct')}/{_card_sum(random_rows, 'denominator')} "
+        f"equation misses {_card_sum(random_rows, 'equation_misses')} "
+        f"wrong {_card_sum(random_rows, 'wrong_links')}",
+        flush=True,
+    )
+    print(f"WIDE {_aligned_line(random_rows)}", flush=True)
+    print(f"WIDE {_printed_tag_line(random_rows)}", flush=True)
 
 
 if __name__ == "__main__":

@@ -1809,6 +1809,98 @@ class PdfStatementHeadingTests(unittest.TestCase):
         self.assertGreater(card["correct"], 0)
 
 
+class PrintedTagAlignmentTests(unittest.TestCase):
+    """Synthetic text. An HTML equation number that the PDF does not print
+    is aligned only when the sentence shows one equation tag."""
+
+    def score(self, snippet: str, text: str, declarations: list | None = None) -> dict:
+        from ground_truth import Declaration, Mention, PaperTruth, SectionInfo
+        from score import score_profile
+
+        declared = declarations if declarations is not None else [Declaration("equation", "4", None, 0)]
+        truth = PaperTruth(
+            mentions=[Mention(
+                "equation", "9", "paren", "(9)", False, snippet, "S1.E9",
+            )],
+            declarations=declared,
+            sections=[SectionInfo("1", "Introduction", 1)],
+        )
+        pages = [{"page_index": 0, "text": text}]
+        return score_profile(truth, pages, "main", use_structure=False)
+
+    def test_one_printed_tag_aligns_and_is_not_an_answer_key_match(self) -> None:
+        card = self.score(
+            "By (\ue0009\ue000), the numerator vanishes today completely.",
+            "\n".join([
+                "1. Introduction",
+                "f(t) + g(t). (4)",
+                "Done. The identity is recorded.",
+                "By (4), the numerator vanishes today completely.",
+            ]),
+        )
+        aligned = card["printed_tag_aligned"]
+        self.assertEqual(aligned["resolved"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(aligned["ambiguous"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["correct"], 0)
+        self.assertEqual(card["extraction_misses"], 0)
+        self.assertEqual(card["equation_misses"], 0)
+        self.assertEqual(card["printed_equation_tags"]["denominator"], 0)
+
+    def test_two_tags_in_the_sentence_do_not_align(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            "Recall the numerator vanishes in (\ue0009\ue000) and (8) today completely.",
+            "Recall the numerator vanishes in (4) and (5) today completely.",
+            [Declaration("equation", "4", None, 0), Declaration("equation", "5", None, 1)],
+        )
+        aligned = card["printed_tag_aligned"]
+        self.assertEqual(aligned["resolved"], 0)
+        self.assertEqual(aligned["ambiguous"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+        self.assertEqual(card["equation_misses"], 1)
+
+    def test_a_link_to_the_wrong_printed_statement_fails(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            "Lemma (\ue0009\ue000) where the numerator vanishes today completely.",
+            "\n".join([
+                "1. Introduction",
+                "(4)",
+                "x = y + z",
+                "Lemma 4. The claim is short enough.",
+                "Lemma (4) where the numerator vanishes today completely.",
+            ]),
+            [Declaration("equation", "4", None, 0), Declaration("lemma", "4", None, 1)],
+        )
+        aligned = card["printed_tag_aligned"]
+        self.assertEqual(aligned["resolved"], 0)
+        self.assertEqual(aligned["wrong_links"], 1)
+        self.assertEqual(card["wrong_links"], 1)
+        self.assertEqual(card["extraction_misses"], 0)
+        self.assertFalse(card["passes"])
+        self.assertTrue(any("opened lemma 4" in item for item in card["examples"]["wrong"]))
+
+    def test_a_printed_tag_the_app_does_not_open_stays_a_miss(self) -> None:
+        card = self.score(
+            "By (\ue0009\ue000), the numerator vanishes today completely.",
+            "By (4), the numerator vanishes today completely.",
+            [],
+        )
+        aligned = card["printed_tag_aligned"]
+        self.assertEqual(aligned["resolved"], 0)
+        self.assertEqual(aligned["missed"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+        self.assertEqual(card["correct"], 0)
+
+
 class SectionListMentionTests(unittest.TestCase):
     """Synthetic lines only. A section list names every printed number."""
 

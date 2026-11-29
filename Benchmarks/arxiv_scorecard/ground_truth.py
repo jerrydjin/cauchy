@@ -219,11 +219,47 @@ def _preceding(node: Tag, limit: int = 80) -> str:
     return raw.replace("\xa0", " ").replace("\u2009", " ")
 
 
+# Marks the anchor text inside a mention window. The scorecard uses the words
+# on either side to find the same sentence in the PDF. Nothing else reads it.
+SNIPPET_MARK = "\ue000"
+
+
 def _snippet(node: Tag) -> str:
-    parent = node.parent if isinstance(node.parent, Tag) else node
-    text = parent.get_text(" ", strip=True)
-    text = re.sub(r"\s+", " ", text)
-    return text[:180]
+    """A window around the anchor, with the anchor text marked.
+
+    The first 180 characters of the parent hide the reference when it sits
+    later in the paragraph. The window stays inside the paragraph so a later
+    sentence is not paired with this link.
+    """
+    block = node.find_parent(["p", "li", "td", "th", "dd", "figcaption", "caption"])
+    if not isinstance(block, Tag):
+        block = node.parent if isinstance(node.parent, Tag) else node
+
+    def inside(text_node: NavigableString, stop: Tag) -> bool:
+        parent = getattr(text_node, "parent", None)
+        while parent is not None:
+            if parent is stop:
+                return True
+            parent = getattr(parent, "parent", None)
+        return False
+
+    def collect(reverse: bool, limit: int = 280) -> str:
+        parts: list[str] = []
+        sequence = node.find_all_previous(string=True) if reverse else node.find_all_next(string=True)
+        for text in sequence:
+            if inside(text, node):
+                continue
+            if not inside(text, block):
+                break
+            parts.append(str(text))
+            if sum(len(part) for part in parts) >= limit:
+                break
+        raw = "".join(reversed(parts) if reverse else parts)
+        return raw[-limit:] if reverse else raw[:limit]
+
+    raw = f"{collect(True)}{SNIPPET_MARK}{node.get_text('', strip=False)}{SNIPPET_MARK}{collect(False)}"
+    raw = raw.replace("\xa0", " ").replace("\u2009", " ")
+    return re.sub(r"\s+", " ", raw).strip()
 
 
 def _kind_number_from_tag(text: str) -> tuple[str, str, str | None] | None:

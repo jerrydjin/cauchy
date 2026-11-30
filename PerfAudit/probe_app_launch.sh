@@ -2,7 +2,7 @@
 # Cold launch of the real Cauchy.app on this runner.
 # The app deploys to macOS 27. Run 46482157989 reported the runner OS as
 # 27.0.1, so this build keeps the project deployment target and tries to
-# open the app. "First page drawn" is not instrumented in the product, so
+# open the app. First page drawn is not instrumented in the product, so
 # this records process appearance and a few RSS/CPU samples only.
 set -u
 cd "$(dirname "$0")/.."

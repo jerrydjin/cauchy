@@ -303,7 +303,7 @@ final class PDFCanvasView: NSView {
         if let url = document.documentURL {
             loaded = await DocumentTextPreparation.shared.bibliographyEntries(for: url)
         } else {
-            let data = document.dataRepresentation() ?? Data()
+            let data = document.dataRepresentation ?? Data()
             loaded = await Task.detached { () -> [BibliographyEntry]? in
                 guard let copy = PDFDocument(data: data) else { return nil }
                 return BibliographyIndex.entries(in: copy)

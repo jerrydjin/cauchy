@@ -65,7 +65,7 @@ struct PDFPageThumbnailView: View {
                     pageIndex: pageIndex,
                     maxWidth: renderWidth
                 )
-            } else if let data = page.dataRepresentation() {
+            } else if let data = page.dataRepresentation {
                 bitmap = await Task.detached {
                     guard let copy = PDFDocument(data: data),
                           let copyPage = copy.page(at: 0) else { return nil }

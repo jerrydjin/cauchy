@@ -105,7 +105,7 @@ actor DocumentTextPreparation {
             return job
         }
         structureJobs[key]?.task.cancel()
-        let job = Job(
+        let job = Job<AskDocumentStructure>(
             token: UUID(),
             epoch: epoch,
             task: Task.detached { () -> AskDocumentStructure? in
@@ -124,7 +124,7 @@ actor DocumentTextPreparation {
             return job
         }
         bibliographyJobs[key]?.task.cancel()
-        let job = Job(
+        let job = Job<[BibliographyEntry]>(
             token: UUID(),
             epoch: epoch,
             task: Task.detached { () -> [BibliographyEntry]? in

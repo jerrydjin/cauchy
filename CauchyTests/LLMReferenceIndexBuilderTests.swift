@@ -1355,6 +1355,328 @@ final class LLMReferenceIndexSupportTests: XCTestCase {
         XCTAssertTrue(chunks.joined().contains("(1)"))
         XCTAssertFalse(chunks.joined().hasSuffix("bibliography (2019)"))
     }
+
+    /// The page match list is computed once and reused for every declaration.
+    /// A fresh scan is the previous behavior. These fixtures have no PDF.
+    func testReusedPageMatchesEqualAFreshScan() {
+        let statements = """
+        Theorem 2.1. Every bounded sequence has a convergent subsequence.
+        The proof uses compactness of the interval.
+        Lemma 2.2. A closed subset of a compact set is compact.
+        This lemma is cited later.
+        Definition 2.3. A set is compact when every open cover has a finite subcover.
+        """
+        assertReusedPageMatchesEqualFreshScan(statements)
+        let theorem = sourceIndex(statements)[DetectedReference(kind: .theorem, number: "2.1").key]
+        XCTAssertTrue(theorem?.formattedBody.contains("compactness of the interval") == true)
+        XCTAssertFalse(theorem?.formattedBody.contains("closed subset") == true)
+        XCTAssertNotNil(sourceIndex(statements)[DetectedReference(kind: .lemma, number: "2.2").key])
+        XCTAssertNotNil(sourceIndex(statements)[DetectedReference(kind: .definition, number: "2.3").key])
+
+        let numbered = """
+        6.1 Definition. A metric is a distance.
+        The axioms are listed below.
+        6.2 Theorem. The space is complete.
+        """
+        assertReusedPageMatchesEqualFreshScan(numbered)
+        let numberedMatches = LLMReferenceIndexSupport.indexableDeclarationMatches(in: numbered)
+        let numberedBody = numberedMatches.first {
+            $0.reference == DetectedReference(kind: .definition, number: "6.1")
+        }.flatMap { match in
+            LLMReferenceIndexSupport.fallbackBody(
+                for: match,
+                in: numbered,
+                indexableDeclarations: numberedMatches
+            )
+        }
+        XCTAssertTrue(numberedBody?.contains("axioms are listed") == true)
+        XCTAssertFalse(numberedBody?.contains("space is complete") == true)
+
+        let proof = """
+        Theorem 5.1. The series converges.
+        The partial sums are bounded.
+        Proof. Group the terms.
+        Lemma 5.2. The tail is small.
+        """
+        assertReusedPageMatchesEqualFreshScan(proof)
+        let series = sourceIndex(proof)[DetectedReference(kind: .theorem, number: "5.1").key]
+        XCTAssertTrue(series?.formattedBody.contains("partial sums") == true)
+        XCTAssertFalse(series?.formattedBody.contains("Group the terms") == true)
+        XCTAssertFalse(series?.formattedBody.contains("tail is small") == true)
+
+        let mixed = """
+        Theorem 3.1. The estimate is uniform.
+        (1.10) |x| ≤ r ⇒ |ψ(x)| ≤ r/2.
+        Lemma 3.2. The constant does not depend on the dimension.
+        Fig. 4 | The first eigenfunction on the square domain.
+        """
+        let mixedPage = mixed as NSString
+        let positions = [mixedPage.range(of: "(1.10)").location: 0.9]
+        assertReusedPageMatchesEqualFreshScan(mixed, equationLabelX: positions)
+        let estimate = sourceIndex(mixed, equationLabelX: positions)[DetectedReference(kind: .theorem, number: "3.1").key]
+        XCTAssertTrue(estimate?.formattedBody.contains("estimate is uniform") == true)
+        XCTAssertFalse(estimate?.formattedBody.contains("does not depend") == true)
+        XCTAssertNotNil(sourceIndex(mixed, equationLabelX: positions)[DetectedReference(kind: .equation, number: "1.10").key])
+
+        let page = "The two maps agree on the dense subset.\nTheorem 4.\n"
+        let following = """
+        A RUNNING HEADER
+        2
+        (1) The assignment is a continuous surjection.
+        Proof. The kernel is prime.
+        """
+        assertReusedPageMatchesEqualFreshScan(page, following: following, pageIndex: 3)
+        let continued = sourceIndex(page, following: following, pageIndex: 3)[DetectedReference(kind: .theorem, number: "4").key]
+        XCTAssertTrue(continued?.formattedBody.contains("continuous surjection") == true)
+        XCTAssertFalse(continued?.formattedBody.contains("RUNNING HEADER") == true)
+        XCTAssertFalse(continued?.formattedBody.contains("kernel is prime") == true)
+    }
+
+    private func sourceIndex(
+        _ page: String,
+        following: String = "",
+        equationLabelX: [Int: Double] = [:],
+        pageIndex: Int = 0
+    ) -> [ReferenceKey: IndexedReference] {
+        LLMReferenceIndexSupport.sourceDeclarationFallbacks(
+            sourceText: page,
+            pageIndex: pageIndex,
+            equationLabelX: equationLabelX,
+            followingPageText: following
+        )
+    }
+
+    private func assertReusedPageMatchesEqualFreshScan(
+        _ page: String,
+        following: String = "",
+        equationLabelX: [Int: Double] = [:],
+        pageIndex: Int = 0,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let built = sourceIndex(page, following: following, equationLabelX: equationLabelX, pageIndex: pageIndex)
+        let again = sourceIndex(page, following: following, equationLabelX: equationLabelX, pageIndex: pageIndex)
+        XCTAssertEqual(built, again, file: file, line: line)
+
+        let detected = ReferenceDetector.allReferences(in: page)
+        let boundaries = LLMReferenceIndexSupport.declarationMatches(
+            in: page,
+            equationLabelX: equationLabelX,
+            detectedReferences: detected
+        )
+        let pageMatches = LLMReferenceIndexSupport.pageReferenceMatches(
+            in: page,
+            equationLabelX: equationLabelX
+        )
+        let indexable = LLMReferenceIndexSupport.indexableDeclarationMatches(
+            in: page,
+            equationLabelX: equationLabelX
+        )
+        XCTAssertEqual(pageMatches.declarations, boundaries, file: file, line: line)
+        XCTAssertEqual(pageMatches.indexable, indexable, file: file, line: line)
+        for match in boundaries {
+            let freshEvidence = LLMReferenceIndexSupport.evidence(
+                for: match.reference,
+                in: page,
+                equationLabelX: equationLabelX
+            )
+            let reusedEvidence = LLMReferenceIndexSupport.evidence(
+                for: match.reference,
+                in: page,
+                equationLabelX: equationLabelX,
+                declarations: boundaries,
+                detectedReferences: detected
+            )
+            XCTAssertEqual(reusedEvidence, freshEvidence, match.reference.displayName, file: file, line: line)
+            if let entry = built[match.reference.key], match.reference.kind != .figure {
+                XCTAssertEqual(entry.evidence, freshEvidence, match.reference.displayName, file: file, line: line)
+            }
+        }
+        for match in indexable where match.reference.kind != .equation && match.reference.kind != .figure {
+            let fresh = LLMReferenceIndexSupport.fallbackBody(
+                for: match,
+                in: page,
+                followingPageText: following
+            )
+            let reused = LLMReferenceIndexSupport.fallbackBody(
+                for: match,
+                in: page,
+                followingPageText: following,
+                indexableDeclarations: indexable
+            )
+            XCTAssertEqual(reused, fresh, match.reference.displayName, file: file, line: line)
+            if let entry = built[match.reference.key] {
+                XCTAssertEqual(Optional(entry.formattedBody), fresh, match.reference.displayName, file: file, line: line)
+            }
+        }
+    }
+}
+
+/// `LaTeXFormatter.format` is shared with OCR. The indexer used to compile the
+/// fraction expression for every character. A one-character string cannot match
+/// it, so appending the character and scanning once is the same output.
+final class LaTeXFormatterTests: XCTestCase {
+    func testSingleCharacterAndFractionOutputMatchesThePerCharacterScan() {
+        let inputs = [
+            "",
+            "a",
+            "1",
+            "/",
+            " ",
+            "α",
+            "²",
+            "∫",
+            "≤",
+            "1/2",
+            "a/b",
+            "see 1/2 now",
+            "$1/2$",
+            "α + 1/2",
+            "1/2/3",
+            "Theorem 2.1. The ratio is 1/2."
+        ]
+        for input in inputs {
+            XCTAssertEqual(LaTeXFormatter.format(input), PerCharacterFractionScan.format(input), input)
+        }
+
+        XCTAssertEqual(LaTeXFormatter.format("a"), "a")
+        XCTAssertEqual(LaTeXFormatter.format("/"), "/")
+        XCTAssertEqual(LaTeXFormatter.format("α"), "$\\alpha$")
+        XCTAssertEqual(LaTeXFormatter.format("1/2"), "\\frac{1}{2}")
+        XCTAssertEqual(LaTeXFormatter.format("a/b"), "\\frac{a}{b}")
+        XCTAssertEqual(LaTeXFormatter.format("$1/2$"), "$\\frac{1}{2}$")
+
+        XCTAssertEqual(
+            ReferenceFormattingHeuristics.format("1/2"),
+            LaTeXNormalizer.normalizeForDisplay(PerCharacterFractionScan.format("1/2"))
+        )
+        XCTAssertEqual(
+            ReferenceFormattingHeuristics.format("α"),
+            LaTeXNormalizer.normalizeForDisplay(PerCharacterFractionScan.format("α"))
+        )
+        XCTAssertEqual(AssistantResponseNormalizer.normalize("The ratio is 1/2."), "The ratio is 1/2.")
+        XCTAssertEqual(ReferenceFormattingHeuristics.lightClean("The ratio is 1/2."), "The ratio is 1/2.")
+    }
+}
+
+/// The previous `LaTeXFormatter.format`: the fraction expression ran on each
+/// character, then once more on the finished string.
+private enum PerCharacterFractionScan {
+    private static let symbolMap: [Character: String] = [
+        "∫": "\\int", "∑": "\\sum", "√": "\\sqrt", "∞": "\\infty",
+        "≤": "\\leq", "≥": "\\geq", "≠": "\\neq", "±": "\\pm",
+        "×": "\\times", "÷": "\\div", "∈": "\\in", "∉": "\\notin",
+        "⊂": "\\subset", "⊃": "\\supset", "∀": "\\forall", "∃": "\\exists",
+        "α": "\\alpha", "β": "\\beta", "γ": "\\gamma", "δ": "\\delta",
+        "ε": "\\epsilon", "θ": "\\theta", "λ": "\\lambda", "μ": "\\mu",
+        "π": "\\pi", "σ": "\\sigma", "φ": "\\phi", "ω": "\\omega",
+        "Δ": "\\Delta", "Σ": "\\Sigma", "Ω": "\\Omega"
+    ]
+
+    static func format(_ raw: String) -> String {
+        var result = ""
+        var inMath = false
+        for char in raw {
+            if let latex = symbolMap[char] {
+                if !inMath {
+                    result += "$"
+                    inMath = true
+                }
+                result += latex
+            } else if char.isScanSuperscript {
+                if !inMath {
+                    result += "$"
+                    inMath = true
+                }
+                result += "^{\(char.scanSuperscriptBase)}"
+            } else if char.isScanSubscript {
+                if !inMath {
+                    result += "$"
+                    inMath = true
+                }
+                result += "_{\(char.scanSubscriptBase)}"
+            } else if inMath, char.isWhitespace || char.isLetter || char.isNumber {
+                result += String(char)
+            } else {
+                if inMath {
+                    result += "$"
+                    inMath = false
+                }
+                result += convertFractions(in: String(char))
+            }
+        }
+        if inMath {
+            result += "$"
+        }
+        return convertFractions(in: result)
+    }
+
+    private static func convertFractions(in text: String) -> String {
+        let pattern = #"(?<=\$|\s|^)(\d+|\w+)/(\d+|\w+)(?=\$|\s|$)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        var output = text
+        for match in regex.matches(in: text, range: range).reversed() {
+            guard let fullRange = Range(match.range, in: output),
+                  let numRange = Range(match.range(at: 1), in: output),
+                  let denRange = Range(match.range(at: 2), in: output) else { continue }
+            output.replaceSubrange(fullRange, with: "\\frac{\(output[numRange])}{\(output[denRange])}")
+        }
+        return output
+    }
+}
+
+private extension Character {
+    var isScanSuperscript: Bool {
+        "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ".contains(self)
+    }
+
+    var isScanSubscript: Bool {
+        "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎".contains(self)
+    }
+
+    var scanSuperscriptBase: String {
+        switch self {
+        case "⁰": "0"
+        case "¹": "1"
+        case "²": "2"
+        case "³": "3"
+        case "⁴": "4"
+        case "⁵": "5"
+        case "⁶": "6"
+        case "⁷": "7"
+        case "⁸": "8"
+        case "⁹": "9"
+        case "⁺": "+"
+        case "⁻": "-"
+        case "⁼": "="
+        case "⁽": "("
+        case "⁾": ")"
+        case "ⁿ": "n"
+        default: String(self)
+        }
+    }
+
+    var scanSubscriptBase: String {
+        switch self {
+        case "₀": "0"
+        case "₁": "1"
+        case "₂": "2"
+        case "₃": "3"
+        case "₄": "4"
+        case "₅": "5"
+        case "₆": "6"
+        case "₇": "7"
+        case "₈": "8"
+        case "₉": "9"
+        case "₊": "+"
+        case "₋": "-"
+        case "₌": "="
+        case "₍": "("
+        case "₎": ")"
+        default: String(self)
+        }
+    }
 }
 
 final class ReferenceIndexBenchmarkTests: XCTestCase {

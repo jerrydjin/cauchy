@@ -383,9 +383,10 @@ enum LLMReferenceIndexSupport {
     /// continues as a sentence, or a bare integer between two integer lines.
     static func declarationMatches(
         in sourceText: String,
-        equationLabelX: [Int: Double] = [:]
+        equationLabelX: [Int: Double] = [:],
+        detectedReferences: [DetectedReferenceMatch]? = nil
     ) -> [DetectedReferenceMatch] {
-        let detected = ReferenceDetector.allReferences(in: sourceText).filter { match in
+        let detected = (detectedReferences ?? ReferenceDetector.allReferences(in: sourceText)).filter { match in
             let afterEnd = sourceText.index(
                 match.range.upperBound,
                 offsetBy: 180,
@@ -1020,7 +1021,8 @@ enum LLMReferenceIndexSupport {
         for match: DetectedReferenceMatch,
         in sourceText: String,
         followingPageText: String = "",
-        maximumCharacters: Int = 1_600
+        maximumCharacters: Int = 1_600,
+        indexableDeclarations: [DetectedReferenceMatch]? = nil
     ) -> String? {
         let hardEnd = sourceText.index(
             match.range.upperBound,
@@ -1029,7 +1031,10 @@ enum LLMReferenceIndexSupport {
         ) ?? sourceText.endIndex
         var end = hardEnd
 
-        if let next = indexableDeclarationMatches(in: sourceText).first(where: {
+        // Callers that already matched this page pass that list. Finding the
+        // next heading by scanning again repeats the page once per declaration.
+        let declarations = indexableDeclarations ?? indexableDeclarationMatches(in: sourceText)
+        if let next = declarations.first(where: {
             $0.reference.kind != .equation &&
                 $0.range.lowerBound > match.range.lowerBound && $0.range.lowerBound < end
         }) {
@@ -1206,20 +1211,30 @@ enum LLMReferenceIndexSupport {
         pageIndex: Int,
         equationLabelX: [Int: Double] = [:],
         followingPageText: String = "",
+        indexableDeclarations: [DetectedReferenceMatch]? = nil,
+        declarations: [DetectedReferenceMatch]? = nil,
+        detectedReferences: [DetectedReferenceMatch]? = nil,
         to results: inout [ReferenceKey: IndexedReference]
     ) {
-        for match in indexableDeclarationMatches(in: sourceText, equationLabelX: equationLabelX)
+        let pageDeclarations = indexableDeclarations ?? indexableDeclarationMatches(
+            in: sourceText,
+            equationLabelX: equationLabelX
+        )
+        for match in pageDeclarations
             where match.reference.kind != .equation && match.reference.kind != .figure &&
                 results[match.reference.key] == nil {
             guard let evidence = evidence(
                 for: match.reference,
                 in: sourceText,
-                equationLabelX: equationLabelX
+                equationLabelX: equationLabelX,
+                declarations: declarations,
+                detectedReferences: detectedReferences
             ),
                   let body = fallbackBody(
                     for: match,
                     in: sourceText,
-                    followingPageText: followingPageText
+                    followingPageText: followingPageText,
+                    indexableDeclarations: pageDeclarations
                   ) else {
                 continue
             }
@@ -1241,9 +1256,12 @@ enum LLMReferenceIndexSupport {
     static func addFigureCaptionFallbacks(
         sourceText: String,
         pageIndex: Int,
+        declarations: [DetectedReferenceMatch]? = nil,
+        detectedReferences: [DetectedReferenceMatch]? = nil,
         to results: inout [ReferenceKey: IndexedReference]
     ) {
-        let captions = declarationMatches(in: sourceText).filter { $0.reference.kind == .figure }
+        let captions = (declarations ?? declarationMatches(in: sourceText)).filter { $0.reference.kind == .figure }
+        let occurrences = detectedReferences ?? ReferenceDetector.allReferences(in: sourceText)
         for match in captions where results[match.reference.key] == nil {
             var captionEnd = sourceText[match.range.upperBound...].firstIndex(of: "\n")
                 ?? sourceText.endIndex
@@ -1278,7 +1296,7 @@ enum LLMReferenceIndexSupport {
                 status: matchingCaptions.count == 1 ? .supported : .uncertain,
                 sourceExcerpt: heading,
                 matchedText: String(sourceText[match.range]),
-                occurrenceCount: ReferenceDetector.allReferences(in: sourceText)
+                occurrenceCount: occurrences
                     .filter { $0.reference.key == match.reference.key }.count,
                 startOffset: match.range.lowerBound.utf16Offset(in: sourceText),
                 endOffset: captionEnd.utf16Offset(in: sourceText),
@@ -1303,14 +1321,23 @@ enum LLMReferenceIndexSupport {
         sourceText: String,
         pageIndex: Int,
         equationLabelX: [Int: Double] = [:],
+        indexableDeclarations: [DetectedReferenceMatch]? = nil,
+        declarations: [DetectedReferenceMatch]? = nil,
+        detectedReferences: [DetectedReferenceMatch]? = nil,
         to results: inout [ReferenceKey: IndexedReference]
     ) {
-        for match in indexableDeclarationMatches(in: sourceText, equationLabelX: equationLabelX)
+        let pageDeclarations = indexableDeclarations ?? indexableDeclarationMatches(
+            in: sourceText,
+            equationLabelX: equationLabelX
+        )
+        for match in pageDeclarations
             where match.reference.kind == .equation && results[match.reference.key] == nil {
             guard let evidence = evidence(
                 for: match.reference,
                 in: sourceText,
-                equationLabelX: equationLabelX
+                equationLabelX: equationLabelX,
+                declarations: declarations,
+                detectedReferences: detectedReferences
             ) else {
                 continue
             }
@@ -1328,27 +1355,66 @@ enum LLMReferenceIndexSupport {
         }
     }
 
+    /// One detector pass and one declaration classification for a page.
+    /// Every fallback on that page reuses these arrays.
+    struct PageReferenceMatches {
+        let detected: [DetectedReferenceMatch]
+        let declarations: [DetectedReferenceMatch]
+        let indexable: [DetectedReferenceMatch]
+    }
+
+    static func pageReferenceMatches(
+        in sourceText: String,
+        equationLabelX: [Int: Double] = [:]
+    ) -> PageReferenceMatches {
+        let detected = ReferenceDetector.allReferences(in: sourceText)
+        let declarations = declarationMatches(
+            in: sourceText,
+            equationLabelX: equationLabelX,
+            detectedReferences: detected
+        )
+        return PageReferenceMatches(
+            detected: detected,
+            declarations: declarations,
+            indexable: declarations.filter { !continuesPreviousLine($0, in: sourceText) }
+        )
+    }
+
     static func sourceDeclarationFallbacks(
         sourceText: String,
         pageIndex: Int,
         equationLabelX: [Int: Double] = [:],
-        followingPageText: String = ""
+        followingPageText: String = "",
+        matches: PageReferenceMatches? = nil
     ) -> [ReferenceKey: IndexedReference] {
+        let matches = matches ?? pageReferenceMatches(in: sourceText, equationLabelX: equationLabelX)
         var results: [ReferenceKey: IndexedReference] = [:]
         addNamedDeclarationFallbacks(
             sourceText: sourceText,
             pageIndex: pageIndex,
             equationLabelX: equationLabelX,
             followingPageText: followingPageText,
+            indexableDeclarations: matches.indexable,
+            declarations: matches.declarations,
+            detectedReferences: matches.detected,
             to: &results
         )
         addEquationDeclarationFallbacks(
             sourceText: sourceText,
             pageIndex: pageIndex,
             equationLabelX: equationLabelX,
+            indexableDeclarations: matches.indexable,
+            declarations: matches.declarations,
+            detectedReferences: matches.detected,
             to: &results
         )
-        addFigureCaptionFallbacks(sourceText: sourceText, pageIndex: pageIndex, to: &results)
+        addFigureCaptionFallbacks(
+            sourceText: sourceText,
+            pageIndex: pageIndex,
+            declarations: matches.declarations,
+            detectedReferences: matches.detected,
+            to: &results
+        )
         return results
     }
 
@@ -1429,9 +1495,11 @@ enum LLMReferenceIndexSupport {
         for reference: DetectedReference,
         in sourceText: String,
         equationLabelX: [Int: Double] = [:],
-        maximumExcerptCharacters: Int = 1_200
+        maximumExcerptCharacters: Int = 1_200,
+        declarations: [DetectedReferenceMatch]? = nil,
+        detectedReferences: [DetectedReferenceMatch]? = nil
     ) -> ReferenceEvidence? {
-        let matches = ReferenceDetector.allReferences(in: sourceText).filter {
+        let matches = (detectedReferences ?? ReferenceDetector.allReferences(in: sourceText)).filter {
             $0.reference == reference
         }
         guard !matches.isEmpty else { return nil }
@@ -1452,7 +1520,8 @@ enum LLMReferenceIndexSupport {
         var excerptRange = evidenceExcerptRange(
             around: chosen.range,
             in: sourceText,
-            maximumCharacters: maximumExcerptCharacters
+            maximumCharacters: maximumExcerptCharacters,
+            declarations: declarations
         )
         if reference.kind == .equation {
             let lineStart = sourceText[..<chosen.range.lowerBound].lastIndex(of: "\n")
@@ -1528,7 +1597,8 @@ enum LLMReferenceIndexSupport {
     private static func evidenceExcerptRange(
         around matchRange: Range<String.Index>,
         in text: String,
-        maximumCharacters: Int
+        maximumCharacters: Int,
+        declarations: [DetectedReferenceMatch]? = nil
     ) -> Range<String.Index> {
         let budget = max(160, maximumCharacters)
         let before = budget / 5
@@ -1558,7 +1628,8 @@ enum LLMReferenceIndexSupport {
             end = text.range(of: "\n\n", range: search)?.lowerBound
                 ?? end
         }
-        if let next = declarationMatches(in: text).first(where: {
+        let boundaries = declarations ?? declarationMatches(in: text)
+        if let next = boundaries.first(where: {
             $0.reference.kind != .equation &&
                 $0.range.lowerBound > matchRange.lowerBound && $0.range.lowerBound < end
         }) {
@@ -1889,21 +1960,21 @@ enum LLMReferenceIndexBuilder {
               !ReferenceDetector.allReferences(in: trimmedPageText).isEmpty else {
             return [:]
         }
-        guard !LLMReferenceIndexSupport.declarationMatches(
+        let matches = LLMReferenceIndexSupport.pageReferenceMatches(
             in: payload.sourceText,
             equationLabelX: payload.equationLabelX
-        ).isEmpty else {
+        )
+        guard !matches.declarations.isEmpty else {
             return [:]
         }
 
-        if LLMReferenceIndexSupport.declarationMatches(
-            in: payload.sourceText, equationLabelX: payload.equationLabelX
-        ).allSatisfy({ $0.reference.kind == .figure }) {
+        if matches.declarations.allSatisfy({ $0.reference.kind == .figure }) {
             return LLMReferenceIndexSupport.sourceDeclarationFallbacks(
                 sourceText: payload.sourceText,
                 pageIndex: pageIndex,
                 equationLabelX: payload.equationLabelX,
-                followingPageText: payload.followingPageText
+                followingPageText: payload.followingPageText,
+                matches: matches
             )
         }
 
@@ -1919,7 +1990,8 @@ enum LLMReferenceIndexBuilder {
                 sourceText: payload.sourceText,
                 pageIndex: pageIndex,
                 equationLabelX: payload.equationLabelX,
-                followingPageText: payload.followingPageText
+                followingPageText: payload.followingPageText,
+                matches: matches
             )
         }
         return await finalizeItems(
@@ -1929,7 +2001,8 @@ enum LLMReferenceIndexBuilder {
             pageIndex: pageIndex,
             equationLabelX: payload.equationLabelX,
             followingPageText: payload.followingPageText,
-            modelHandle: modelHandle
+            modelHandle: modelHandle,
+            matches: matches
         )
     }
 
@@ -1942,7 +2015,8 @@ enum LLMReferenceIndexBuilder {
         pageIndex: Int,
         equationLabelX: [Int: Double],
         followingPageText: String,
-        modelHandle: ModelHandle
+        modelHandle: ModelHandle,
+        matches: LLMReferenceIndexSupport.PageReferenceMatches
     ) async -> [ReferenceKey: IndexedReference] {
         var results: [ReferenceKey: IndexedReference] = [:]
         for item in parsed.references {
@@ -1956,15 +2030,15 @@ enum LLMReferenceIndexBuilder {
                 continue
             }
             let reference = DetectedReference(kind: kind, number: number)
-            guard LLMReferenceIndexSupport.isLikelyDeclaration(
-                reference, in: sourceText, equationLabelX: equationLabelX
-            ) else {
+            guard matches.indexable.contains(where: { $0.reference == reference }) else {
                 continue
             }
             guard let evidence = LLMReferenceIndexSupport.evidence(
                 for: reference,
                 in: sourceText,
-                equationLabelX: equationLabelX
+                equationLabelX: equationLabelX,
+                declarations: matches.declarations,
+                detectedReferences: matches.detected
             ) else {
                 continue
             }
@@ -1995,17 +2069,25 @@ enum LLMReferenceIndexBuilder {
             pageIndex: pageIndex,
             equationLabelX: equationLabelX,
             followingPageText: followingPageText,
+            indexableDeclarations: matches.indexable,
+            declarations: matches.declarations,
+            detectedReferences: matches.detected,
             to: &results
         )
         LLMReferenceIndexSupport.addEquationDeclarationFallbacks(
             sourceText: sourceText,
             pageIndex: pageIndex,
             equationLabelX: equationLabelX,
+            indexableDeclarations: matches.indexable,
+            declarations: matches.declarations,
+            detectedReferences: matches.detected,
             to: &results
         )
         LLMReferenceIndexSupport.addFigureCaptionFallbacks(
             sourceText: sourceText,
             pageIndex: pageIndex,
+            declarations: matches.declarations,
+            detectedReferences: matches.detected,
             to: &results
         )
 
@@ -2059,20 +2141,24 @@ enum LLMReferenceIndexBuilder {
         } else if ReferenceDetector.allReferences(in: trimmed).isEmpty {
             disposition = .noReferenceMentions
             entries = [:]
-        } else if LLMReferenceIndexSupport.declarationMatches(
-            in: payload.sourceText,
-            equationLabelX: payload.equationLabelX
-        ).isEmpty {
-            disposition = .noLikelyDeclarations
-            entries = [:]
         } else {
-            disposition = .sourceOnly
-            entries = LLMReferenceIndexSupport.sourceDeclarationFallbacks(
-                sourceText: payload.sourceText,
-                pageIndex: pageIndex,
-                equationLabelX: payload.equationLabelX,
-                followingPageText: payload.followingPageText
+            let matches = LLMReferenceIndexSupport.pageReferenceMatches(
+                in: payload.sourceText,
+                equationLabelX: payload.equationLabelX
             )
+            if matches.declarations.isEmpty {
+                disposition = .noLikelyDeclarations
+                entries = [:]
+            } else {
+                disposition = .sourceOnly
+                entries = LLMReferenceIndexSupport.sourceDeclarationFallbacks(
+                    sourceText: payload.sourceText,
+                    pageIndex: pageIndex,
+                    equationLabelX: payload.equationLabelX,
+                    followingPageText: payload.followingPageText,
+                    matches: matches
+                )
+            }
         }
         return SinglePageResult(
             parsedCount: 0,
@@ -2129,10 +2215,11 @@ enum LLMReferenceIndexBuilder {
                 disposition: .noReferenceMentions
             )
         }
-        if LLMReferenceIndexSupport.declarationMatches(
+        let matches = LLMReferenceIndexSupport.pageReferenceMatches(
             in: payload.sourceText,
             equationLabelX: payload.equationLabelX
-        ).isEmpty {
+        )
+        if matches.declarations.isEmpty {
             return SinglePageResult(
                 parsedCount: 0,
                 modelAcceptedCount: 0,
@@ -2143,14 +2230,13 @@ enum LLMReferenceIndexBuilder {
             )
         }
 
-        if LLMReferenceIndexSupport.declarationMatches(
-            in: payload.sourceText, equationLabelX: payload.equationLabelX
-        ).allSatisfy({ $0.reference.kind == .figure }) {
+        if matches.declarations.allSatisfy({ $0.reference.kind == .figure }) {
             let entries = LLMReferenceIndexSupport.sourceDeclarationFallbacks(
                 sourceText: payload.sourceText,
                 pageIndex: pageIndex,
                 equationLabelX: payload.equationLabelX,
-                followingPageText: payload.followingPageText
+                followingPageText: payload.followingPageText,
+                matches: matches
             )
             return SinglePageResult(
                 parsedCount: 0,
@@ -2174,7 +2260,8 @@ enum LLMReferenceIndexBuilder {
                 sourceText: payload.sourceText,
                 pageIndex: pageIndex,
                 equationLabelX: payload.equationLabelX,
-                followingPageText: payload.followingPageText
+                followingPageText: payload.followingPageText,
+                matches: matches
             )
             return SinglePageResult(
                 parsedCount: 0,
@@ -2192,7 +2279,8 @@ enum LLMReferenceIndexBuilder {
             pageIndex: pageIndex,
             equationLabelX: payload.equationLabelX,
             followingPageText: payload.followingPageText,
-            modelHandle: handle
+            modelHandle: handle,
+            matches: matches
         )
         return SinglePageResult(
             parsedCount: parsed.references.count,

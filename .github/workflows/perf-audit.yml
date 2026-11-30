@@ -1,0 +1,131 @@
+name: Perf audit
+
+# Throwaway measurements for branches named perf-audit/*. Do not merge.
+# The app target requires macOS 27, so this job builds a separate macOS 26
+# harness that links the production sources and runs it on the macOS runner.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'perf-audit/**'
+    paths-ignore:
+      - 'PerfAudit/RESULTS.md'
+
+concurrency:
+  group: perf-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Fetch SwiftMath
+        run: |
+          mkdir -p Packages
+          rm -rf Packages/SwiftMath
+          git clone --depth 1 --branch 1.7.3 https://github.com/mgriebling/SwiftMath.git Packages/SwiftMath
+
+      - name: Download public arXiv PDFs
+        run: |
+          mkdir -p PerfAudit/papers
+          download() {
+            id="$1"
+            out="PerfAudit/papers/${id}.pdf"
+            if ! curl -fL --retry 3 --retry-delay 2 -A 'cauchy-perf-audit' -o "$out" "https://arxiv.org/pdf/${id}.pdf"; then
+              echo "download failed: $id"
+              rm -f "$out"
+              return 0
+            fi
+            if ! head -c 5 "$out" | grep -q '%PDF'; then
+              echo "not a PDF: $id"
+              rm -f "$out"
+              return 0
+            fi
+            ls -l "$out"
+          }
+          # ids.json edge cases: 82-page survey and a two-column reprint,
+          # plus one 42-page paper from the random sample.
+          download 2609.00233
+          download 2610.22308
+          download 2610.20976
+
+      - name: Build harness
+        run: bash PerfAudit/build.sh
+
+      - name: Cold process, first page
+        run: |
+          bin="$(cat PerfAudit/out/binary-path.txt)"
+          export HOME="${RUNNER_TEMP}/cauchy-home-first"
+          mkdir -p "$HOME"
+          shopt -s nullglob
+          for pdf in PerfAudit/papers/*.pdf; do
+            echo "FIRST_PAGE $pdf"
+            /usr/bin/time -l "$bin" --mode first-page --pdf "$pdf" --output "PerfAudit/out/first-$(basename "$pdf" .pdf).tsv"
+          done
+
+      - name: Full audit
+        run: |
+          bin="$(cat PerfAudit/out/binary-path.txt)"
+          export HOME="${RUNNER_TEMP}/cauchy-home-full"
+          mkdir -p "$HOME"
+          /usr/bin/time -l "$bin" --mode full --papers PerfAudit/papers --output PerfAudit/out/full.tsv
+
+      - name: Cold process, synthetic first page
+        run: |
+          bin="$(cat PerfAudit/out/binary-path.txt)"
+          if [[ -f PerfAudit/out/synthetic-dense.pdf ]]; then
+            export HOME="${RUNNER_TEMP}/cauchy-home-synth"
+            mkdir -p "$HOME"
+            /usr/bin/time -l "$bin" --mode first-page --pdf PerfAudit/out/synthetic-dense.pdf --output PerfAudit/out/first-synthetic.tsv
+          fi
+
+      - name: On-device index of one page
+        run: |
+          bin="$(cat PerfAudit/out/binary-path.txt)"
+          pdf="$(ls -S PerfAudit/papers/*.pdf 2>/dev/null | head -n 1 || true)"
+          if [[ -z "$pdf" ]]; then
+            echo "PERF_NOTE	on_device	no downloaded pdf"
+            exit 0
+          fi
+          export HOME="${RUNNER_TEMP}/cauchy-home-model"
+          mkdir -p "$HOME"
+          python3 - "$bin" "$pdf" <<'PY'
+import subprocess, sys
+cmd = [sys.argv[1], "--mode", "on-device-page", "--pdf", sys.argv[2], "--output", "PerfAudit/out/on-device.tsv"]
+proc = subprocess.Popen(cmd)
+try:
+    rc = proc.wait(timeout=90)
+    print("on_device_exit", rc)
+except subprocess.TimeoutExpired:
+    proc.kill()
+    print("PERF\ton_device_one_page_ms\t90000.000\tms\tkilled after 90s without a result")
+PY
+
+      - name: Upload harness logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-audit-logs
+          path: |
+            PerfAudit/out/*.tsv
+            PerfAudit/out/leaks.txt
+            PerfAudit/out/binary-path.txt
+          if-no-files-found: warn
+
+      - name: Probe real app launch
+        if: always()
+        timeout-minutes: 35
+        continue-on-error: true
+        run: bash PerfAudit/probe_app_launch.sh
+
+      - name: Upload launch probe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-audit-probe
+          path: PerfAudit/out/probe.log
+          if-no-files-found: warn

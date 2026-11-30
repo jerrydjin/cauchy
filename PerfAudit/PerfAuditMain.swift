@@ -435,7 +435,7 @@ final class PerfAudit {
         let (lexical, lexicalMS) = timed { LexicalDocumentIndex.build(documentURL: url) }
         perf("lexical_index_ms.\(label)", lexicalMS, "ms", "LexicalDocumentIndex.build opens its own PDFDocument. nil=\(lexical == nil)")
 
-        let embedLoad = timed { _ = SentenceEmbedder.queryVector(for: "continuous function") }
+        let embedLoad = timed { SentenceEmbedder.queryVector(for: "continuous function") }
         perf("query_vector_cold_ms.\(label)", embedLoad.1, "ms", "first SentenceEmbedder.queryVector, main-actor cached model load. vector_nil=\(embedLoad.0 == nil)")
         let embedWarm = timed { _ = SentenceEmbedder.queryVector(for: "continuous function") }.1
         perf("query_vector_warm_ms.\(label)", embedWarm, "ms", "second queryVector, same string")
@@ -973,7 +973,7 @@ final class PerfAudit {
         func quantile(_ p: Double) -> Double {
             guard !values.isEmpty else { return 0 }
             let sorted = values.sorted()
-            let index = min(sorted.count - 1, max(0, Int((Double(sorted.count - 1) * p).rounded(.toNearestOrAwayFromZero))))
+            let index = Swift.min(sorted.count - 1, Swift.max(0, Int((Double(sorted.count - 1) * p).rounded(.toNearestOrAwayFromZero))))
             return sorted[index]
         }
     }
@@ -1023,7 +1023,7 @@ final class PerfAudit {
 
     private func contextSwitches() -> Int {
         var info = task_events_info_data_t()
-        var count = mach_msg_type_number_t(TASK_EVENTS_INFO_COUNT)
+        var count = mach_msg_type_number_t(MemoryLayout<task_events_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
                 task_info(mach_task_self_, task_flavor_t(TASK_EVENTS_INFO), $0, &count)
@@ -1035,7 +1035,7 @@ final class PerfAudit {
 
     private func physFootprint() -> UInt64 {
         var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(TASK_VM_INFO_COUNT)
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
                 task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
@@ -1101,7 +1101,7 @@ final class PerfAudit {
 
     private func finish() {
         emitRaw("PERF_AUDIT_END")
-        log?.synchronize()
+        try? log?.synchronize()
         try? log?.close()
     }
 }

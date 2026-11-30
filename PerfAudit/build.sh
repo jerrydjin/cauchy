@@ -69,7 +69,13 @@ EOF
 
 echo "swift: $(xcrun --sdk macosx swift --version | head -n 2)"
 export MACOSX_DEPLOYMENT_TARGET=26.0
-xcrun --sdk macosx swift build -c release --package-path "$stage"
-bin="$(xcrun --sdk macosx swift build -c release --package-path "$stage" --show-bin-path)/CauchyPerfAudit"
+# Product sources call macOS 27 FoundationModels APIs with no availability
+# checks, because the app target deploys to 27. The runner is macOS 26, so
+# the binary must keep a 26 minimum OS. Availability checking is disabled
+# only for this audit tool. Paths that call those 27 APIs are not on the
+# measured suite; the on-device step is a separate process.
+flags=(-Xswiftc -Xfrontend -Xswiftc -disable-availability-checking)
+xcrun --sdk macosx swift build -c release --package-path "$stage" "${flags[@]}"
+bin="$(xcrun --sdk macosx swift build -c release --package-path "$stage" "${flags[@]}" --show-bin-path)/CauchyPerfAudit"
 echo "$bin" | tee "$out/binary-path.txt"
 echo "BINARY $bin"

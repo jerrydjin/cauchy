@@ -1458,11 +1458,41 @@ final class LLMReferenceIndexSupportTests: XCTestCase {
         let again = sourceIndex(page, following: following, equationLabelX: equationLabelX, pageIndex: pageIndex)
         XCTAssertEqual(built, again, file: file, line: line)
 
-        let declarations = LLMReferenceIndexSupport.indexableDeclarationMatches(
+        let detected = ReferenceDetector.allReferences(in: page)
+        let boundaries = LLMReferenceIndexSupport.declarationMatches(
+            in: page,
+            equationLabelX: equationLabelX,
+            detectedReferences: detected
+        )
+        let pageMatches = LLMReferenceIndexSupport.pageReferenceMatches(
             in: page,
             equationLabelX: equationLabelX
         )
-        for match in declarations where match.reference.kind != .equation && match.reference.kind != .figure {
+        let indexable = LLMReferenceIndexSupport.indexableDeclarationMatches(
+            in: page,
+            equationLabelX: equationLabelX
+        )
+        XCTAssertEqual(pageMatches.declarations, boundaries, file: file, line: line)
+        XCTAssertEqual(pageMatches.indexable, indexable, file: file, line: line)
+        for match in boundaries {
+            let freshEvidence = LLMReferenceIndexSupport.evidence(
+                for: match.reference,
+                in: page,
+                equationLabelX: equationLabelX
+            )
+            let reusedEvidence = LLMReferenceIndexSupport.evidence(
+                for: match.reference,
+                in: page,
+                equationLabelX: equationLabelX,
+                declarations: boundaries,
+                detectedReferences: detected
+            )
+            XCTAssertEqual(reusedEvidence, freshEvidence, match.reference.displayName, file: file, line: line)
+            if let entry = built[match.reference.key], match.reference.kind != .figure {
+                XCTAssertEqual(entry.evidence, freshEvidence, match.reference.displayName, file: file, line: line)
+            }
+        }
+        for match in indexable where match.reference.kind != .equation && match.reference.kind != .figure {
             let fresh = LLMReferenceIndexSupport.fallbackBody(
                 for: match,
                 in: page,
@@ -1472,7 +1502,7 @@ final class LLMReferenceIndexSupportTests: XCTestCase {
                 for: match,
                 in: page,
                 followingPageText: following,
-                indexableDeclarations: declarations
+                indexableDeclarations: indexable
             )
             XCTAssertEqual(reused, fresh, match.reference.displayName, file: file, line: line)
             if let entry = built[match.reference.key] {

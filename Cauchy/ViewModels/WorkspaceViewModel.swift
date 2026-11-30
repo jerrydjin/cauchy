@@ -332,7 +332,6 @@ final class WorkspaceViewModel: Equatable {
             persistWorkspace()
         }
         cancelBackgroundPreparation()
-        stopThreadMessage()
 
         undoManager.removeAllActions()
         OpenDocumentRegistry.shared.release(by: self)

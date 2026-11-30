@@ -84,16 +84,19 @@ jobs:
           for n in 1 2 3; do
             run_one deferred "$n"
           done
-          # Fresh process, cache left by deferred run 1. This is a later open's
-          # first ask, not part of the cold median.
-          home="${RUNNER_TEMP}/cauchy-open-ask-reopen"
-          cache="${RUNNER_TEMP}/cauchy-lexical-cache-deferred-1"
-          rm -rf "$home"
-          mkdir -p "$home"
-          HOME="$home" CAUCHY_LEXICAL_CACHE_DIR="$cache" \
-            "$bin" --mode open-ask --schedule deferred --pdf "$pdf" \
-            --passages "$digest" \
-            --output "PerfAudit/out/open-ask-reopen.tsv"
+          # Fresh process per deferred cache. This is a later open's first ask:
+          # the index comes from disk, and the structure walk is cold again.
+          for n in 1 2 3; do
+            home="${RUNNER_TEMP}/cauchy-open-ask-reopen-${n}"
+            cache="${RUNNER_TEMP}/cauchy-lexical-cache-deferred-${n}"
+            rm -rf "$home"
+            mkdir -p "$home"
+            echo "OPEN_ASK reopen ${n}"
+            HOME="$home" CAUCHY_LEXICAL_CACHE_DIR="$cache" \
+              "$bin" --mode open-ask --schedule deferred --pdf "$pdf" \
+              --passages "$digest" \
+              --output "PerfAudit/out/open-ask-reopen-${n}.tsv"
+          done
 
       - name: Median
         run: |
@@ -114,7 +117,7 @@ jobs:
               xs = sorted(xs)
               return xs[len(xs) // 2]
           lines = ["schedule\tmetric\tmedian\truns"]
-          for schedule in ("eager", "deferred"):
+          for schedule in ("eager", "deferred", "reopen"):
               rows = [metrics(f"PerfAudit/out/open-ask-{schedule}-{n}.tsv") for n in (1, 2, 3)]
               for key in keys:
                   values = [row[key] for row in rows if key in row]
@@ -122,10 +125,6 @@ jobs:
                       continue
                   shown = ", ".join(f"{value:.3f}" for value in values)
                   lines.append(f"{schedule}\t{key}\t{median(values):.3f}\t{shown}")
-          reopen = metrics("PerfAudit/out/open-ask-reopen.tsv")
-          for key in keys:
-              if key in reopen:
-                  lines.append(f"reopen\t{key}\t{reopen[key]:.3f}\t{reopen[key]:.3f}")
           text = "\n".join(lines) + "\n"
           Path("PerfAudit/out/median.txt").write_text(text)
           print(text)

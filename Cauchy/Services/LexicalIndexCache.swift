@@ -12,20 +12,16 @@ enum LexicalIndexCache {
     /// cold; production leaves the variable unset and uses Application Support.
     static let directoryOverrideEnvironment = "CAUCHY_LEXICAL_CACHE_DIR"
 
-    private static let statsLock = NSLock()
-    private static var hitCount = 0
-    private static var missCount = 0
+    /// Process-wide only so the harness can see builds versus loads. The lock
+    /// lives inside the box: a static `var` is shared mutable state under Swift 6.
+    private static let stats = Stats()
 
     static func counters() -> (hits: Int, misses: Int) {
-        statsLock.lock()
-        defer { statsLock.unlock() }
-        return (hitCount, missCount)
+        stats.snapshot()
     }
 
     static func recordMiss() {
-        statsLock.lock()
-        missCount += 1
-        statsLock.unlock()
+        stats.recordMiss()
     }
 
     static func load(documentURL: URL, directory: URL? = nil) -> LexicalDocumentIndex? {
@@ -35,9 +31,7 @@ enum LexicalIndexCache {
               let index = LexicalDocumentIndex.fromSerialized(data),
               index.storesEmbeddings else { return nil }
         touch(file)
-        statsLock.lock()
-        hitCount += 1
-        statsLock.unlock()
+        stats.recordHit()
         return index
     }
 
@@ -106,5 +100,29 @@ enum LexicalIndexCache {
         }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Cauchy/\(directoryName)", isDirectory: true)
+    }
+
+    private final class Stats: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hits = 0
+        private var misses = 0
+
+        func recordHit() {
+            lock.lock()
+            hits += 1
+            lock.unlock()
+        }
+
+        func recordMiss() {
+            lock.lock()
+            misses += 1
+            lock.unlock()
+        }
+
+        func snapshot() -> (hits: Int, misses: Int) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (hits, misses)
+        }
     }
 }

@@ -344,7 +344,7 @@ final class SelectionThreadViewModel {
             guard !Task.isCancelled, pdfDocument?.documentURL == url else { return nil }
             return built
         }
-        let data = document.dataRepresentation ?? Data()
+        let data = document.dataRepresentation() ?? Data()
         let built = await Task.detached { () -> AskDocumentStructure? in
             guard let copy = PDFDocument(data: data) else { return nil }
             return AskStructureLocator.structure(from: copy)

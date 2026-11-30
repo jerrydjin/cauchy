@@ -61,7 +61,8 @@ import os, subprocess, time
 app = os.environ["PROBE_APP"]
 pdf = os.environ["PROBE_PDF"]
 start = time.perf_counter()
-subprocess.run(["open", "-n", app, "--args", pdf], check=False)
+# A path in argv is ignored. open(app, pdf) delivers the file URL.
+subprocess.run(["open", "-n", app, pdf], check=False)
 seen = None
 pid = ""
 deadline = time.perf_counter() + 25
@@ -79,12 +80,12 @@ if seen is None:
 else:
     print(f"PERF app_process_up_s {seen - start:.3f} s open -n until pgrep Cauchy. not first-page-drawn")
     print(f"PROBE pid {pid}")
-    time.sleep(1.0)
-    for i in range(8):
+    time.sleep(0.5)
+    for i in range(20):
         ps = subprocess.run(["ps", "-o", "pcpu=,rss=", "-p", pid], capture_output=True, text=True)
         line = " ".join(ps.stdout.split())
         print(f"PROBE sample {i} t={time.perf_counter() - start:.3f} pcpu_rss {line}")
-        time.sleep(0.5)
+        time.sleep(1.0)
     subprocess.run(["pkill", "-x", "Cauchy"], check=False)
     print("PROBE result launch_attempted")
 PY

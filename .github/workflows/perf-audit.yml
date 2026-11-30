@@ -88,22 +88,22 @@ jobs:
           bin="$(cat PerfAudit/out/binary-path.txt)"
           pdf="$(ls -S PerfAudit/papers/*.pdf 2>/dev/null | head -n 1 || true)"
           if [[ -z "$pdf" ]]; then
-            echo "PERF_NOTE	on_device	no downloaded pdf"
+            echo "PERF_NOTE on_device no downloaded pdf"
             exit 0
           fi
           export HOME="${RUNNER_TEMP}/cauchy-home-model"
           mkdir -p "$HOME"
-          python3 - "$bin" "$pdf" <<'PY'
-import subprocess, sys
-cmd = [sys.argv[1], "--mode", "on-device-page", "--pdf", sys.argv[2], "--output", "PerfAudit/out/on-device.tsv"]
-proc = subprocess.Popen(cmd)
-try:
-    rc = proc.wait(timeout=90)
-    print("on_device_exit", rc)
-except subprocess.TimeoutExpired:
-    proc.kill()
-    print("PERF\ton_device_one_page_ms\t90000.000\tms\tkilled after 90s without a result")
-PY
+          "$bin" --mode on-device-page --pdf "$pdf" --output PerfAudit/out/on-device.tsv &
+          pid=$!
+          for _ in $(seq 1 90); do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              wait "$pid" || true
+              exit 0
+            fi
+            sleep 1
+          done
+          kill "$pid" || true
+          echo "PERF on_device_one_page_ms 90000 ms killed after 90s without a result"
 
       - name: Upload harness logs
         if: always()

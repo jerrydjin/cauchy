@@ -219,12 +219,14 @@ final class SelectionThreadViewModel {
         }
 
         // Retrieval happens now — at ask time — because the query needs the
-        // question; the session context predates it.
-        var retrieval = retrieveContext(
+        // question; the session context predates it. Structure is built off
+        // the main thread; a stop or a document change drops it.
+        var retrieval = await retrieveContext(
             question: trimmed,
             thread: thread,
             provider: answerProvider
         ).clippedForPrompt(provider: answerProvider)
+        guard !Task.isCancelled else { return }
         let sourceAnchors = resolvedSourceAnchors(thread: thread, retrieval: retrieval)
         retrieval.citableSources = sourceAnchors
 
@@ -318,7 +320,7 @@ final class SelectionThreadViewModel {
         question: String,
         thread: SelectionThread,
         provider: AssistantConnectorID
-    ) -> AskRetrieval {
+    ) async -> AskRetrieval {
         AskContextRetriever.retrieve(
             question: question,
             selectedText: thread.selectedText,
@@ -328,8 +330,27 @@ final class SelectionThreadViewModel {
             documentIndex: documentIndex,
             // The on-device window is small; cloud/CLI providers can take more.
             passageLimit: provider == .onDevice ? 3 : 5,
-            structure: pdfDocument.map { AskStructureLocator.structure(from: $0) }
+            structure: await documentStructure()
         )
+    }
+
+    /// The structure of the open document. File-backed documents reuse the
+    /// per-URL cache. A document with no URL is copied and read off the main
+    /// thread. Nil when this ask was cancelled or the document changed.
+    private func documentStructure() async -> AskDocumentStructure? {
+        guard let document = pdfDocument else { return nil }
+        if let url = document.documentURL {
+            guard let built = await DocumentTextPreparation.shared.structure(for: url) else { return nil }
+            guard !Task.isCancelled, pdfDocument?.documentURL == url else { return nil }
+            return built
+        }
+        let data = document.dataRepresentation() ?? Data()
+        let built = await Task.detached { () -> AskDocumentStructure? in
+            guard let copy = PDFDocument(data: data) else { return nil }
+            return AskStructureLocator.structure(from: copy)
+        }.value
+        guard !Task.isCancelled, pdfDocument === document else { return nil }
+        return built
     }
 
     private func resolvedSourceAnchors(

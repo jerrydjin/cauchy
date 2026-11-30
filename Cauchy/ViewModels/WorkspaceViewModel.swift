@@ -94,6 +94,8 @@ final class WorkspaceViewModel: Equatable {
     private var referenceIndexTask: Task<Void, Never>?
     private var referenceRebuildID: UUID?
     private var lexicalIndexTask: Task<Void, Never>?
+    /// Structure and bibliography walk started when a document opens.
+    private var textPreparationTask: Task<Void, Never>?
     /// The in-flight Ask, retained so the user can stop it. Cancelling it
     /// terminates the CLI child process / cloud stream.
     private var askTask: Task<Void, Never>?
@@ -219,6 +221,7 @@ final class WorkspaceViewModel: Equatable {
             return
         }
 
+        cancelBackgroundPreparation()
         stopSecurityScopedAccess()
         // An ask still streaming from the previous document would otherwise
         // persist its answer as a highlight on the new one.
@@ -293,6 +296,7 @@ final class WorkspaceViewModel: Equatable {
         syncHighlightAnnotations()
         buildReferenceIndex(for: resolvedURL)
         buildLexicalIndex(for: resolvedURL)
+        scheduleTextPreparation(for: resolvedURL)
         backfillThreadTitles()
         generateDashboardPreviewIfNeeded(documentURL: resolvedURL)
         persistWorkspace()
@@ -327,6 +331,8 @@ final class WorkspaceViewModel: Equatable {
         if workspace != nil {
             persistWorkspace()
         }
+        cancelBackgroundPreparation()
+        stopThreadMessage()
 
         undoManager.removeAllActions()
         OpenDocumentRegistry.shared.release(by: self)
@@ -1446,6 +1452,30 @@ final class WorkspaceViewModel: Equatable {
             "Reference indexing unavailable — add an API key or enable Apple Intelligence."
         case .unavailable:
             "Reference indexing unavailable — add an API key or enable Apple Intelligence."
+        }
+    }
+
+    /// Bumps the preparation gate before the actor hears about it, so a document
+    /// that closes while a walk is inside PDFKit cannot publish a partial result
+    /// onto the next open of the same path.
+    private func cancelBackgroundPreparation() {
+        textPreparationTask?.cancel()
+        textPreparationTask = nil
+        var seen = Set<String>()
+        let urls = [pdfDocument?.documentURL, workspace?.documentURL, securityScopedURL]
+        for case let url? in urls where seen.insert(url.path).inserted {
+            let epoch = DocumentPreparationGate.shared.bump(url)
+            Task {
+                await DocumentTextPreparation.shared.cancel(documentURL: url, epoch: epoch)
+                await SidebarThumbnailRenderer.shared.close(documentURL: url, epoch: epoch)
+            }
+        }
+    }
+
+    private func scheduleTextPreparation(for url: URL) {
+        textPreparationTask?.cancel()
+        textPreparationTask = Task {
+            await DocumentTextPreparation.shared.prewarm(documentURL: url)
         }
     }
 

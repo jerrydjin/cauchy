@@ -1020,7 +1020,8 @@ enum LLMReferenceIndexSupport {
         for match: DetectedReferenceMatch,
         in sourceText: String,
         followingPageText: String = "",
-        maximumCharacters: Int = 1_600
+        maximumCharacters: Int = 1_600,
+        indexableDeclarations: [DetectedReferenceMatch]? = nil
     ) -> String? {
         let hardEnd = sourceText.index(
             match.range.upperBound,
@@ -1029,7 +1030,10 @@ enum LLMReferenceIndexSupport {
         ) ?? sourceText.endIndex
         var end = hardEnd
 
-        if let next = indexableDeclarationMatches(in: sourceText).first(where: {
+        // Callers that already matched this page pass that list. Finding the
+        // next heading by scanning again repeats the page once per declaration.
+        let declarations = indexableDeclarations ?? indexableDeclarationMatches(in: sourceText)
+        if let next = declarations.first(where: {
             $0.reference.kind != .equation &&
                 $0.range.lowerBound > match.range.lowerBound && $0.range.lowerBound < end
         }) {
@@ -1208,7 +1212,11 @@ enum LLMReferenceIndexSupport {
         followingPageText: String = "",
         to results: inout [ReferenceKey: IndexedReference]
     ) {
-        for match in indexableDeclarationMatches(in: sourceText, equationLabelX: equationLabelX)
+        let pageDeclarations = indexableDeclarationMatches(
+            in: sourceText,
+            equationLabelX: equationLabelX
+        )
+        for match in pageDeclarations
             where match.reference.kind != .equation && match.reference.kind != .figure &&
                 results[match.reference.key] == nil {
             guard let evidence = evidence(
@@ -1219,7 +1227,8 @@ enum LLMReferenceIndexSupport {
                   let body = fallbackBody(
                     for: match,
                     in: sourceText,
-                    followingPageText: followingPageText
+                    followingPageText: followingPageText,
+                    indexableDeclarations: pageDeclarations
                   ) else {
                 continue
             }

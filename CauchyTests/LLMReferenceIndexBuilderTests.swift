@@ -1355,6 +1355,131 @@ final class LLMReferenceIndexSupportTests: XCTestCase {
         XCTAssertTrue(chunks.joined().contains("(1)"))
         XCTAssertFalse(chunks.joined().hasSuffix("bibliography (2019)"))
     }
+
+    /// The page match list is computed once and reused for every declaration.
+    /// A fresh scan is the previous behavior. These fixtures have no PDF.
+    func testReusedPageMatchesEqualAFreshScan() {
+        let statements = """
+        Theorem 2.1. Every bounded sequence has a convergent subsequence.
+        The proof uses compactness of the interval.
+        Lemma 2.2. A closed subset of a compact set is compact.
+        This lemma is cited later.
+        Definition 2.3. A set is compact when every open cover has a finite subcover.
+        """
+        assertReusedPageMatchesEqualFreshScan(statements)
+        let theorem = sourceIndex(statements)[DetectedReference(kind: .theorem, number: "2.1").key]
+        XCTAssertTrue(theorem?.formattedBody.contains("compactness of the interval") == true)
+        XCTAssertFalse(theorem?.formattedBody.contains("closed subset") == true)
+        XCTAssertNotNil(sourceIndex(statements)[DetectedReference(kind: .lemma, number: "2.2").key])
+        XCTAssertNotNil(sourceIndex(statements)[DetectedReference(kind: .definition, number: "2.3").key])
+
+        let numbered = """
+        6.1 Definition. A metric is a distance.
+        The axioms are listed below.
+        6.2 Theorem. The space is complete.
+        """
+        assertReusedPageMatchesEqualFreshScan(numbered)
+        let numberedMatches = LLMReferenceIndexSupport.indexableDeclarationMatches(in: numbered)
+        let numberedBody = numberedMatches.first {
+            $0.reference == DetectedReference(kind: .definition, number: "6.1")
+        }.flatMap { match in
+            LLMReferenceIndexSupport.fallbackBody(
+                for: match,
+                in: numbered,
+                indexableDeclarations: numberedMatches
+            )
+        }
+        XCTAssertTrue(numberedBody?.contains("axioms are listed") == true)
+        XCTAssertFalse(numberedBody?.contains("space is complete") == true)
+
+        let proof = """
+        Theorem 5.1. The series converges.
+        The partial sums are bounded.
+        Proof. Group the terms.
+        Lemma 5.2. The tail is small.
+        """
+        assertReusedPageMatchesEqualFreshScan(proof)
+        let series = sourceIndex(proof)[DetectedReference(kind: .theorem, number: "5.1").key]
+        XCTAssertTrue(series?.formattedBody.contains("partial sums") == true)
+        XCTAssertFalse(series?.formattedBody.contains("Group the terms") == true)
+        XCTAssertFalse(series?.formattedBody.contains("tail is small") == true)
+
+        let mixed = """
+        Theorem 3.1. The estimate is uniform.
+        (1.10) |x| ≤ r ⇒ |ψ(x)| ≤ r/2.
+        Lemma 3.2. The constant does not depend on the dimension.
+        Fig. 4 | The first eigenfunction on the square domain.
+        """
+        let mixedPage = mixed as NSString
+        let positions = [mixedPage.range(of: "(1.10)").location: 0.9]
+        assertReusedPageMatchesEqualFreshScan(mixed, equationLabelX: positions)
+        let estimate = sourceIndex(mixed, equationLabelX: positions)[DetectedReference(kind: .theorem, number: "3.1").key]
+        XCTAssertTrue(estimate?.formattedBody.contains("estimate is uniform") == true)
+        XCTAssertFalse(estimate?.formattedBody.contains("does not depend") == true)
+        XCTAssertNotNil(sourceIndex(mixed, equationLabelX: positions)[DetectedReference(kind: .equation, number: "1.10").key])
+
+        let page = "The two maps agree on the dense subset.\nTheorem 4.\n"
+        let following = """
+        A RUNNING HEADER
+        2
+        (1) The assignment is a continuous surjection.
+        Proof. The kernel is prime.
+        """
+        assertReusedPageMatchesEqualFreshScan(page, following: following, pageIndex: 3)
+        let continued = sourceIndex(page, following: following, pageIndex: 3)[DetectedReference(kind: .theorem, number: "4").key]
+        XCTAssertTrue(continued?.formattedBody.contains("continuous surjection") == true)
+        XCTAssertFalse(continued?.formattedBody.contains("RUNNING HEADER") == true)
+        XCTAssertFalse(continued?.formattedBody.contains("kernel is prime") == true)
+    }
+
+    private func sourceIndex(
+        _ page: String,
+        following: String = "",
+        equationLabelX: [Int: Double] = [:],
+        pageIndex: Int = 0
+    ) -> [ReferenceKey: IndexedReference] {
+        LLMReferenceIndexSupport.sourceDeclarationFallbacks(
+            sourceText: page,
+            pageIndex: pageIndex,
+            equationLabelX: equationLabelX,
+            followingPageText: following
+        )
+    }
+
+    private func assertReusedPageMatchesEqualFreshScan(
+        _ page: String,
+        following: String = "",
+        equationLabelX: [Int: Double] = [:],
+        pageIndex: Int = 0,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let built = sourceIndex(page, following: following, equationLabelX: equationLabelX, pageIndex: pageIndex)
+        let again = sourceIndex(page, following: following, equationLabelX: equationLabelX, pageIndex: pageIndex)
+        XCTAssertEqual(built, again, file: file, line: line)
+
+        let declarations = LLMReferenceIndexSupport.indexableDeclarationMatches(
+            in: page,
+            equationLabelX: equationLabelX
+        )
+        for match in declarations where match.reference.kind != .equation && match.reference.kind != .figure {
+            let fresh = LLMReferenceIndexSupport.fallbackBody(
+                for: match,
+                in: page,
+                followingPageText: following
+            )
+            let reused = LLMReferenceIndexSupport.fallbackBody(
+                for: match,
+                in: page,
+                followingPageText: following,
+                indexableDeclarations: declarations
+            )
+            XCTAssertEqual(reused, fresh, match.reference.displayName, file: file, line: line)
+            if let entry = built[match.reference.key] {
+                XCTAssertEqual(Optional(entry.formattedBody), fresh, match.reference.displayName, file: file, line: line)
+            }
+        }
+    }
 }
 
 final class ReferenceIndexBenchmarkTests: XCTestCase {

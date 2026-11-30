@@ -108,7 +108,7 @@ actor DocumentTextPreparation {
         let job = Job(
             token: UUID(),
             epoch: epoch,
-            task: Task.detached {
+            task: Task.detached { () -> AskDocumentStructure? in
                 guard let document = PDFDocument(url: url) else { return nil }
                 return AskStructureLocator.structure(from: document, stopOnCancel: true)
             }
@@ -127,7 +127,7 @@ actor DocumentTextPreparation {
         let job = Job(
             token: UUID(),
             epoch: epoch,
-            task: Task.detached {
+            task: Task.detached { () -> [BibliographyEntry]? in
                 guard let document = PDFDocument(url: url) else { return nil }
                 return BibliographyIndex.entries(in: document, stopOnCancel: true)
             }

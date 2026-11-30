@@ -133,7 +133,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Probe real app launch
-        if: always()
+        if: success()
         timeout-minutes: 35
         continue-on-error: true
         run: bash PerfAudit/probe_app_launch.sh

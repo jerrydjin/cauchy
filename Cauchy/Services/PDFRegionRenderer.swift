@@ -157,7 +157,7 @@ struct PageThumbnailBitmap: Sendable, Equatable {
         bitsPerComponent = cgImage.bitsPerComponent
         bitsPerPixel = cgImage.bitsPerPixel
         bitmapInfo = cgImage.bitmapInfo.union(CGBitmapInfo(rawValue: cgImage.alphaInfo.rawValue)).rawValue
-        rgba = Data(referencing: data)
+        rgba = Data(data as Data)
         pointWidth = Double(pointSize.width)
         pointHeight = Double(pointSize.height)
         guard width > 0, height > 0, bytesPerRow > 0, !rgba.isEmpty else { return nil }

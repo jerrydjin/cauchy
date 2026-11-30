@@ -660,9 +660,12 @@ final class PerfAudit {
         var afterImages: [NSImage] = []
         for index in 0..<pageCount {
             probe.begin()
-            let image = await SidebarThumbnailRenderer.shared
-                .bitmap(documentURL: url, pageIndex: index, maxWidth: 320)?
-                .nsImage()
+            let bitmap = await SidebarThumbnailRenderer.shared.bitmap(
+                documentURL: url,
+                pageIndex: index,
+                maxWidth: 320
+            )
+            let image = bitmap?.nsImage()
             let sample = probe.end()
             afterBlocked += sample.blocked
             afterHang = max(afterHang, sample.maxHang)

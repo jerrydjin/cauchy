@@ -30,8 +30,3 @@ Snapshots/out/
 __pycache__/
 *.pyc
 Benchmarks/arxiv_scorecard/cache/
-
-# Perf-audit outputs. The harness stays; PDFs and build products do not.
-/PerfAudit/.build-stage/
-/PerfAudit/out/
-/PerfAudit/papers/

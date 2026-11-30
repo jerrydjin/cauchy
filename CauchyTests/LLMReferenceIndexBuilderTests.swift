@@ -1512,6 +1512,173 @@ final class LLMReferenceIndexSupportTests: XCTestCase {
     }
 }
 
+/// `LaTeXFormatter.format` is shared with OCR. The indexer used to compile the
+/// fraction expression for every character. A one-character string cannot match
+/// it, so appending the character and scanning once is the same output.
+final class LaTeXFormatterTests: XCTestCase {
+    func testSingleCharacterAndFractionOutputMatchesThePerCharacterScan() {
+        let inputs = [
+            "",
+            "a",
+            "1",
+            "/",
+            " ",
+            "α",
+            "²",
+            "∫",
+            "≤",
+            "1/2",
+            "a/b",
+            "see 1/2 now",
+            "$1/2$",
+            "α + 1/2",
+            "1/2/3",
+            "Theorem 2.1. The ratio is 1/2."
+        ]
+        for input in inputs {
+            XCTAssertEqual(LaTeXFormatter.format(input), PerCharacterFractionScan.format(input), input)
+        }
+
+        XCTAssertEqual(LaTeXFormatter.format("a"), "a")
+        XCTAssertEqual(LaTeXFormatter.format("/"), "/")
+        XCTAssertEqual(LaTeXFormatter.format("α"), "$\\alpha$")
+        XCTAssertEqual(LaTeXFormatter.format("1/2"), "\\frac{1}{2}")
+        XCTAssertEqual(LaTeXFormatter.format("a/b"), "\\frac{a}{b}")
+        XCTAssertEqual(LaTeXFormatter.format("$1/2$"), "$\\frac{1}{2}$")
+
+        XCTAssertEqual(
+            ReferenceFormattingHeuristics.format("1/2"),
+            LaTeXNormalizer.normalizeForDisplay(PerCharacterFractionScan.format("1/2"))
+        )
+        XCTAssertEqual(
+            ReferenceFormattingHeuristics.format("α"),
+            LaTeXNormalizer.normalizeForDisplay(PerCharacterFractionScan.format("α"))
+        )
+        XCTAssertEqual(AssistantResponseNormalizer.normalize("The ratio is 1/2."), "The ratio is 1/2.")
+        XCTAssertEqual(ReferenceFormattingHeuristics.lightClean("The ratio is 1/2."), "The ratio is 1/2.")
+    }
+}
+
+/// The previous `LaTeXFormatter.format`: the fraction expression ran on each
+/// character, then once more on the finished string.
+private enum PerCharacterFractionScan {
+    private static let symbolMap: [Character: String] = [
+        "∫": "\\int", "∑": "\\sum", "√": "\\sqrt", "∞": "\\infty",
+        "≤": "\\leq", "≥": "\\geq", "≠": "\\neq", "±": "\\pm",
+        "×": "\\times", "÷": "\\div", "∈": "\\in", "∉": "\\notin",
+        "⊂": "\\subset", "⊃": "\\supset", "∀": "\\forall", "∃": "\\exists",
+        "α": "\\alpha", "β": "\\beta", "γ": "\\gamma", "δ": "\\delta",
+        "ε": "\\epsilon", "θ": "\\theta", "λ": "\\lambda", "μ": "\\mu",
+        "π": "\\pi", "σ": "\\sigma", "φ": "\\phi", "ω": "\\omega",
+        "Δ": "\\Delta", "Σ": "\\Sigma", "Ω": "\\Omega"
+    ]
+
+    static func format(_ raw: String) -> String {
+        var result = ""
+        var inMath = false
+        for char in raw {
+            if let latex = symbolMap[char] {
+                if !inMath {
+                    result += "$"
+                    inMath = true
+                }
+                result += latex
+            } else if char.isScanSuperscript {
+                if !inMath {
+                    result += "$"
+                    inMath = true
+                }
+                result += "^{\(char.scanSuperscriptBase)}"
+            } else if char.isScanSubscript {
+                if !inMath {
+                    result += "$"
+                    inMath = true
+                }
+                result += "_{\(char.scanSubscriptBase)}"
+            } else if inMath, char.isWhitespace || char.isLetter || char.isNumber {
+                result += String(char)
+            } else {
+                if inMath {
+                    result += "$"
+                    inMath = false
+                }
+                result += convertFractions(in: String(char))
+            }
+        }
+        if inMath {
+            result += "$"
+        }
+        return convertFractions(in: result)
+    }
+
+    private static func convertFractions(in text: String) -> String {
+        let pattern = #"(?<=\$|\s|^)(\d+|\w+)/(\d+|\w+)(?=\$|\s|$)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        var output = text
+        for match in regex.matches(in: text, range: range).reversed() {
+            guard let fullRange = Range(match.range, in: output),
+                  let numRange = Range(match.range(at: 1), in: output),
+                  let denRange = Range(match.range(at: 2), in: output) else { continue }
+            output.replaceSubrange(fullRange, with: "\\frac{\(output[numRange])}{\(output[denRange])}")
+        }
+        return output
+    }
+}
+
+private extension Character {
+    var isScanSuperscript: Bool {
+        "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ".contains(self)
+    }
+
+    var isScanSubscript: Bool {
+        "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎".contains(self)
+    }
+
+    var scanSuperscriptBase: String {
+        switch self {
+        case "⁰": "0"
+        case "¹": "1"
+        case "²": "2"
+        case "³": "3"
+        case "⁴": "4"
+        case "⁵": "5"
+        case "⁶": "6"
+        case "⁷": "7"
+        case "⁸": "8"
+        case "⁹": "9"
+        case "⁺": "+"
+        case "⁻": "-"
+        case "⁼": "="
+        case "⁽": "("
+        case "⁾": ")"
+        case "ⁿ": "n"
+        default: String(self)
+        }
+    }
+
+    var scanSubscriptBase: String {
+        switch self {
+        case "₀": "0"
+        case "₁": "1"
+        case "₂": "2"
+        case "₃": "3"
+        case "₄": "4"
+        case "₅": "5"
+        case "₆": "6"
+        case "₇": "7"
+        case "₈": "8"
+        case "₉": "9"
+        case "₊": "+"
+        case "₋": "-"
+        case "₌": "="
+        case "₍": "("
+        case "₎": ")"
+        default: String(self)
+        }
+    }
+}
+
 final class ReferenceIndexBenchmarkTests: XCTestCase {
     func testSourceOnlyBenchmarkConfigDoesNotRequireModelArguments() {
         let config = ReferenceIndexBenchmark.Config(arguments: [

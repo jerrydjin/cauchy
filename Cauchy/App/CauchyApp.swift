@@ -105,10 +105,12 @@ struct CauchyApp: App {
                 }
             }
         } else if !Self.isHostingTests {
-            // Normal GUI launch: sweep reference-index caches that no document
-            // has touched in months (content-hashed names are never reused).
+            // Normal GUI launch: sweep reference and lexical caches that no
+            // document has touched in months (content-hashed names are never
+            // reused).
             Task.detached(priority: .background) {
                 ReferenceIndexCacheStore.pruneStaleCaches()
+                LexicalIndexCache.pruneStaleCaches()
             }
         }
     }

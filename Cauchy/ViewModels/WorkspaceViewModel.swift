@@ -93,7 +93,10 @@ final class WorkspaceViewModel: Equatable {
     private var securityScopedURL: URL?
     private var referenceIndexTask: Task<Void, Never>?
     private var referenceRebuildID: UUID?
-    private var lexicalIndexTask: Task<Void, Never>?
+    /// Ask-time hybrid index. Not started at open; see `LexicalIndexGate`.
+    private let lexicalGate = LexicalIndexGate.production()
+    private var lexicalGeneration = UUID()
+    private var lexicalDocumentURL: URL?
     /// Structure and bibliography walk started when a document opens.
     private var textPreparationTask: Task<Void, Never>?
     /// The in-flight Ask, retained so the user can stop it. Cancelling it
@@ -130,6 +133,10 @@ final class WorkspaceViewModel: Equatable {
         // Same long-lived instance across documents (cleared/refilled per open),
         // so wiring once is enough.
         selectionThread.referenceIndex = referenceIndex
+        selectionThread.documentIndexProvider = { [weak self] in
+            guard let self else { return nil }
+            return await self.documentIndexForAsk()
+        }
     }
 
     var documentTitle: String {
@@ -226,6 +233,10 @@ final class WorkspaceViewModel: Equatable {
         // An ask still streaming from the previous document would otherwise
         // persist its answer as a highlight on the new one.
         stopThreadMessage()
+        // Stop embedding the document we're leaving. The URL and any index
+        // already installed stay until the new file actually opens, so a
+        // cancelled open does not drop retrieval for the one still on screen.
+        lexicalGate.cancelAndReset()
         cancelThreadTitleWork()
         pageThumbnailCache.removeAll()
 
@@ -295,7 +306,7 @@ final class WorkspaceViewModel: Equatable {
         applyRestoredViewport(isNewDocument: isNewDocument)
         syncHighlightAnnotations()
         buildReferenceIndex(for: resolvedURL)
-        buildLexicalIndex(for: resolvedURL)
+        resetLexicalIndex(for: resolvedURL)
         scheduleTextPreparation(for: resolvedURL)
         backfillThreadTitles()
         generateDashboardPreviewIfNeeded(documentURL: resolvedURL)
@@ -357,9 +368,7 @@ final class WorkspaceViewModel: Equatable {
         referenceIndexProvenance = nil
         stopThreadMessage()
         cancelThreadTitleWork()
-        lexicalIndexTask?.cancel()
-        lexicalIndexTask = nil
-        selectionThread.documentIndex = nil
+        resetLexicalIndex(for: nil)
         find.attach(to: nil)
         jump.dismiss()
         selectionThread.activeThread = nil
@@ -1400,18 +1409,26 @@ final class WorkspaceViewModel: Equatable {
         }
     }
 
-    /// Builds the BM25 retrieval index in the background; asks sent before it
-    /// finishes simply run without retrieved passages.
-    private func buildLexicalIndex(for url: URL) {
-        lexicalIndexTask?.cancel()
+    /// Points passage retrieval at `url`, or drops it when `url` is nil.
+    /// Does not embed. The first ask builds the index; closing or switching
+    /// documents cancels an in-flight build so it cannot publish onto the next
+    /// file.
+    private func resetLexicalIndex(for url: URL?) {
+        lexicalGeneration = UUID()
+        lexicalGate.cancelAndReset()
         selectionThread.documentIndex = nil
-        lexicalIndexTask = Task.detached(priority: .utility) { [weak self] in
-            guard let index = LexicalDocumentIndex.build(documentURL: url),
-                  !Task.isCancelled else { return }
-            await MainActor.run {
-                self?.selectionThread.documentIndex = index
-            }
-        }
+        lexicalDocumentURL = url
+    }
+
+    private func documentIndexForAsk() async -> (any DocumentIndexProtocol)? {
+        let generation = lexicalGeneration
+        guard let url = lexicalDocumentURL else { return nil }
+        if let existing = selectionThread.documentIndex { return existing }
+        let index = await lexicalGate.index(for: url)
+        guard generation == lexicalGeneration, lexicalDocumentURL == url else { return nil }
+        guard !Task.isCancelled else { return nil }
+        selectionThread.documentIndex = index
+        return index
     }
 
     private var referenceIndexingAvailability: ReadingAssistantAvailability {

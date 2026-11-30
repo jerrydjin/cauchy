@@ -1,11 +1,19 @@
 import Foundation
 import PDFKit
 
-/// Immutable hybrid index over paragraph-sized chunks of the document, built
-/// once per document off the main thread: BM25 always, fused with on-device
-/// sentence embeddings when the embedding model is available. Powers ask-time
-/// retrieval so the assistant can see relevant passages from pages other than
-/// the selection.
+/// One already-chunked piece of the document, used by tests and the on-disk
+/// cache to rebuild an index without parsing a PDF.
+struct LexicalChunkSeed: Sendable {
+    var pageIndex: Int
+    var text: String
+    var location: PDFTextLocation?
+}
+
+/// Immutable hybrid index over paragraph-sized chunks of the document: BM25
+/// always, fused with on-device sentence embeddings when the embedding model
+/// is available. The first ask builds it (or loads the per-document cache).
+/// Opening a document does not. Powers ask-time retrieval so the assistant can
+/// see relevant passages from pages other than the selection.
 struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
     private struct Chunk: Sendable {
         let pageIndex: Int
@@ -23,18 +31,132 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
     private let documentFrequencies: [String: Int]
     private let averageTokenCount: Double
 
+    /// True when this build attempted chunk embeddings. False means the model
+    /// was unavailable and retrieval is lexical-only; that result is not cached,
+    /// so a later ask can still pick up the model.
+    var storesEmbeddings: Bool { chunkEmbeddings != nil }
+    var indexedChunkCount: Int { chunks.count }
+
     private static let k1 = 1.5
     private static let b = 0.75
     /// Reciprocal Rank Fusion constant (standard choice).
     private static let rrfK = 60.0
 
     /// Opens its own PDFDocument instance so background building never races
-    /// the live PDFView (same pattern as LLMReferenceIndexBuilder).
+    /// the live PDFView (same pattern as LLMReferenceIndexBuilder). Returns nil
+    /// when the file cannot be read, nothing is indexable, or the task is
+    /// cancelled — a cancel never yields a partial embedding set.
     nonisolated static func build(documentURL: URL) -> LexicalDocumentIndex? {
         guard let document = PDFDocument(url: documentURL) else { return nil }
+        guard let pieces = pieces(from: document) else { return nil }
+        if Task.isCancelled { return nil }
 
-        var chunks: [Chunk] = []
+        // Embeddings are best-effort: no model, no semantic ranking — never
+        // fail the build over it. Each chunk is its own cancellation point so
+        // closing the document stops the CPU burn without publishing a partial
+        // index (a partial set would change which passages an ask retrieves).
+        var chunkEmbeddings: [[Float]?]?
+        if let model = SentenceEmbedder.makeModel() {
+            var vectors: [[Float]?] = []
+            vectors.reserveCapacity(pieces.count)
+            for piece in pieces {
+                if Task.isCancelled { return nil }
+                vectors.append(SentenceEmbedder.vector(for: piece.text, using: model))
+            }
+            chunkEmbeddings = vectors
+        }
+
+        return LexicalDocumentIndex(pieces: pieces, embeddings: chunkEmbeddings)
+    }
+
+    /// Assembles an index from chunks that were already split the way `build`
+    /// splits a page. Embeddings, when present, are parallel to `chunks` before
+    /// the short-chunk filter; a dropped chunk drops its vector too.
+    nonisolated static func indexed(
+        chunks: [LexicalChunkSeed],
+        embeddings: [[Float]?]?
+    ) -> LexicalDocumentIndex? {
+        var pieces: [Piece] = []
+        var keptEmbeddings: [[Float]?] = []
+        for (offset, chunk) in chunks.enumerated() {
+            guard tokenize(chunk.text).count >= 8 else { continue }
+            pieces.append(Piece(pageIndex: chunk.pageIndex, text: chunk.text, location: chunk.location))
+            if let embeddings {
+                keptEmbeddings.append(offset < embeddings.count ? embeddings[offset] : nil)
+            }
+        }
+        guard !pieces.isEmpty else { return nil }
+        return LexicalDocumentIndex(
+            pieces: pieces,
+            embeddings: embeddings == nil ? nil : keptEmbeddings
+        )
+    }
+
+    func serialized() -> Data {
+        LexicalIndexCodec.encode(
+            chunks: chunks.map { chunk in
+                LexicalCodecChunk(pageIndex: chunk.pageIndex, text: chunk.text, location: chunk.location)
+            },
+            embeddings: chunkEmbeddings
+        )
+    }
+
+    nonisolated static func fromSerialized(_ data: Data) -> LexicalDocumentIndex? {
+        guard let decoded = LexicalIndexCodec.decode(data) else { return nil }
+        let pieces = decoded.chunks.map {
+            Piece(pageIndex: $0.pageIndex, text: $0.text, location: $0.location)
+        }
+        return LexicalDocumentIndex(pieces: pieces, embeddings: decoded.embeddings)
+    }
+
+    private struct Piece {
+        var pageIndex: Int
+        var text: String
+        var location: PDFTextLocation?
+    }
+
+    private init(pieces: [Piece], embeddings: [[Float]?]?) {
+        let chunks = pieces.map { piece -> Chunk in
+            let tokens = Self.tokenize(piece.text)
+            var frequencies: [String: Int] = [:]
+            for token in tokens {
+                frequencies[token, default: 0] += 1
+            }
+            return Chunk(
+                pageIndex: piece.pageIndex,
+                text: piece.text,
+                location: piece.location,
+                termFrequencies: frequencies,
+                tokenCount: tokens.count
+            )
+        }
+        self.chunks = chunks
+        // A mismatched vector list would either crash the ranker or silently
+        // change fusion. Drop it instead; callers that care already aligned it.
+        if let embeddings, embeddings.count == chunks.count {
+            self.chunkEmbeddings = embeddings
+        } else {
+            self.chunkEmbeddings = nil
+        }
+        var documentFrequencies: [String: Int] = [:]
+        for chunk in chunks {
+            for term in chunk.termFrequencies.keys {
+                documentFrequencies[term, default: 0] += 1
+            }
+        }
+        self.documentFrequencies = documentFrequencies
+        self.averageTokenCount = chunks.isEmpty
+            ? 0
+            : Double(chunks.reduce(0) { $0 + $1.tokenCount }) / Double(chunks.count)
+    }
+
+    /// Nil means cancelled or empty. Cancellation is not reported separately:
+    /// both cases leave the ask with no index rather than a partial one.
+    private nonisolated static func pieces(from document: PDFDocument) -> [Piece]? {
+        if Task.isCancelled { return nil }
+        var pieces: [Piece] = []
         for pageIndex in 0..<document.pageCount {
+            if Task.isCancelled { return nil }
             guard let text = document.page(at: pageIndex)?.string else { continue }
             var sourceCursor = 0
             for chunkText in chunkTexts(from: text) {
@@ -45,44 +167,11 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
                     after: sourceCursor
                 )
                 if let location { sourceCursor = location.endOffset }
-                let tokens = tokenize(chunkText)
-                guard tokens.count >= 8 else { continue }
-                var frequencies: [String: Int] = [:]
-                for token in tokens {
-                    frequencies[token, default: 0] += 1
-                }
-                chunks.append(Chunk(
-                    pageIndex: pageIndex,
-                    text: chunkText,
-                    location: location,
-                    termFrequencies: frequencies,
-                    tokenCount: tokens.count
-                ))
+                guard tokenize(chunkText).count >= 8 else { continue }
+                pieces.append(Piece(pageIndex: pageIndex, text: chunkText, location: location))
             }
         }
-        guard !chunks.isEmpty else { return nil }
-
-        var documentFrequencies: [String: Int] = [:]
-        for chunk in chunks {
-            for term in chunk.termFrequencies.keys {
-                documentFrequencies[term, default: 0] += 1
-            }
-        }
-        let averageTokenCount = Double(chunks.reduce(0) { $0 + $1.tokenCount }) / Double(chunks.count)
-
-        // Embeddings are best-effort: no model, no semantic ranking — never
-        // fail the build over it.
-        var chunkEmbeddings: [[Float]?]?
-        if let model = SentenceEmbedder.makeModel() {
-            chunkEmbeddings = chunks.map { SentenceEmbedder.vector(for: $0.text, using: model) }
-        }
-
-        return LexicalDocumentIndex(
-            chunks: chunks,
-            chunkEmbeddings: chunkEmbeddings,
-            documentFrequencies: documentFrequencies,
-            averageTokenCount: averageTokenCount
-        )
+        return pieces.isEmpty ? nil : pieces
     }
 
     func passages(matching query: String, limit: Int, excludingPage: Int?) -> [String] {
@@ -170,7 +259,7 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
         guard let chunkEmbeddings else { return [] }
         var scored: [(index: Int, similarity: Double)] = []
         for (index, embedding) in chunkEmbeddings.enumerated() {
-            guard let embedding else { continue }
+            guard index < chunks.count, let embedding else { continue }
             if let excludingPage, chunks[index].pageIndex == excludingPage { continue }
             scored.append((index, SentenceEmbedder.cosineSimilarity(queryVector, embedding)))
         }
@@ -277,5 +366,181 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
         text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { $0.count >= 2 }
+    }
+}
+
+private struct LexicalCodecChunk {
+    var pageIndex: Int
+    var text: String
+    var location: PDFTextLocation?
+}
+
+/// Raw little-endian encoding of chunks and embedding bits. Floats are stored
+/// as their IEEE bits so a cache load ranks exactly like the build that wrote
+/// it. A truncated or unfamiliar file decodes as nil and is rebuilt.
+private enum LexicalIndexCodec {
+    private static let magic = Data("CLEX".utf8)
+    private static let version: UInt32 = 1
+    private static let maxChunks = 200_000
+    private static let maxStringBytes = 1_000_000
+    private static let maxDimension = 8_192
+
+    static func encode(chunks: [LexicalCodecChunk], embeddings: [[Float]?]?) -> Data {
+        var writer = Writer()
+        writer.bytes(magic)
+        writer.u32(version)
+        writer.u32(UInt32(chunks.count))
+        for chunk in chunks {
+            writer.i64(chunk.pageIndex)
+            writer.string(chunk.text)
+            if let location = chunk.location {
+                writer.u8(1)
+                writer.i64(location.pageIndex)
+                writer.string(location.matchedText)
+                writer.i64(location.startOffset)
+                writer.i64(location.endOffset)
+            } else {
+                writer.u8(0)
+            }
+        }
+        if let embeddings, embeddings.count == chunks.count {
+            writer.u8(1)
+            for embedding in embeddings {
+                if let embedding {
+                    writer.u8(1)
+                    writer.u32(UInt32(embedding.count))
+                    for value in embedding {
+                        writer.u32(value.bitPattern)
+                    }
+                } else {
+                    writer.u8(0)
+                }
+            }
+        } else {
+            writer.u8(0)
+        }
+        return writer.data
+    }
+
+    static func decode(_ data: Data) -> (chunks: [LexicalCodecChunk], embeddings: [[Float]?]?)? {
+        var reader = Reader(data: data)
+        guard reader.bytes(4) == magic, reader.u32() == version else { return nil }
+        guard let count = reader.u32(), count > 0, count <= UInt32(maxChunks) else { return nil }
+        var pieces: [LexicalCodecChunk] = []
+        pieces.reserveCapacity(Int(count))
+        for _ in 0..<count {
+            guard let pageIndex = reader.i64(), let text = reader.string() else { return nil }
+            guard let flag = reader.u8() else { return nil }
+            let location: PDFTextLocation?
+            if flag == 1 {
+                guard let locationPage = reader.i64(),
+                      let matched = reader.string(),
+                      let start = reader.i64(),
+                      let end = reader.i64() else { return nil }
+                location = PDFTextLocation(
+                    pageIndex: locationPage,
+                    matchedText: matched,
+                    startOffset: start,
+                    endOffset: end
+                )
+            } else if flag == 0 {
+                location = nil
+            } else {
+                return nil
+            }
+            pieces.append(LexicalCodecChunk(pageIndex: pageIndex, text: text, location: location))
+        }
+        guard let embeddingFlag = reader.u8() else { return nil }
+        let embeddings: [[Float]?]?
+        if embeddingFlag == 0 {
+            embeddings = nil
+        } else if embeddingFlag == 1 {
+            var vectors: [[Float]?] = []
+            vectors.reserveCapacity(pieces.count)
+            for _ in pieces {
+                guard let present = reader.u8() else { return nil }
+                if present == 0 {
+                    vectors.append(nil)
+                    continue
+                }
+                guard present == 1, let dimension = reader.u32(), dimension > 0, dimension <= UInt32(maxDimension) else {
+                    return nil
+                }
+                var vector: [Float] = []
+                vector.reserveCapacity(Int(dimension))
+                for _ in 0..<dimension {
+                    guard let bits = reader.u32() else { return nil }
+                    vector.append(Float(bitPattern: bits))
+                }
+                vectors.append(vector)
+            }
+            embeddings = vectors
+        } else {
+            return nil
+        }
+        guard reader.finished else { return nil }
+        return (pieces, embeddings)
+    }
+
+    private struct Writer {
+        var data = Data()
+
+        mutating func bytes(_ data: Data) { self.data.append(data) }
+        mutating func u8(_ value: UInt8) { data.append(value) }
+        mutating func u32(_ value: UInt32) {
+            var little = value.littleEndian
+            withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+        }
+        mutating func i64(_ value: Int) {
+            var little = Int64(value).littleEndian
+            withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+        }
+        mutating func string(_ value: String) {
+            let utf8 = Data(value.utf8)
+            u32(UInt32(utf8.count))
+            data.append(utf8)
+        }
+    }
+
+    private struct Reader {
+        let data: Data
+        var offset = 0
+
+        var finished: Bool { offset == data.count }
+
+        mutating func bytes(_ count: Int) -> Data? {
+            guard count >= 0, offset + count <= data.count else { return nil }
+            let slice = data.subdata(in: offset..<(offset + count))
+            offset += count
+            return slice
+        }
+
+        mutating func u8() -> UInt8? {
+            guard let data = bytes(1) else { return nil }
+            return data.first
+        }
+
+        mutating func u32() -> UInt32? {
+            guard let data = bytes(4) else { return nil }
+            var raw: UInt32 = 0
+            withUnsafeMutableBytes(of: &raw) { destination in
+                _ = data.copyBytes(to: destination)
+            }
+            return UInt32(littleEndian: raw)
+        }
+
+        mutating func i64() -> Int? {
+            guard let data = bytes(8) else { return nil }
+            var raw: Int64 = 0
+            withUnsafeMutableBytes(of: &raw) { destination in
+                _ = data.copyBytes(to: destination)
+            }
+            return Int(Int64(littleEndian: raw))
+        }
+
+        mutating func string() -> String? {
+            guard let count = u32(), count <= UInt32(maxStringBytes), let utf8 = bytes(Int(count)) else { return nil }
+            return String(bytes: utf8, encoding: .utf8)
+        }
     }
 }

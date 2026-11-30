@@ -55,6 +55,9 @@
 		28FEE8CE2DF1856473548E60 /* LaTeXFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D663A210AE029823641923CC /* LaTeXFormatter.swift */; };
 		EF637945BB866244086487A0 /* LaTeXNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FCACBA6DC2F9866C6D1FC11 /* LaTeXNormalizer.swift */; };
 		802AB9CF4A6B2BED93369CF3 /* LexicalDocumentIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF5ECF8999EFF37DF0CB01E6 /* LexicalDocumentIndex.swift */; };
+		4FB7FBA89A08F60B91190905 /* LexicalIndexCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 315DCBD0D0ED80FD71654764 /* LexicalIndexCache.swift */; };
+		2DBC631616766D6A7069F257 /* LexicalIndexGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 080DFFC54A41633874C5646D /* LexicalIndexGate.swift */; };
+		672BA0147CD05580FB074472 /* LexicalRetrievalFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C4BA4EA0D7C784CB5DED92E /* LexicalRetrievalFixtures.swift */; };
 		A1F9857930D3A79F0CFB94C2 /* LibrarySearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D32D7E880BDEDA190B62A6E9 /* LibrarySearchService.swift */; };
 		80402813F9CC0055E1427EA5 /* MessageContentParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0CDF65D849D0D9C71A1CEDD /* MessageContentParser.swift */; };
 		8E10D9EBAAD92CF287F563B0 /* OCRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E16519BAE0FF498EAC5D7E94 /* OCRService.swift */; };
@@ -157,6 +160,7 @@
 		627CA38A342857C3F0081820 /* HighlightModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C10115F47FB2D7364EFCF7B /* HighlightModelTests.swift */; };
 		634DC4BA9F198E29F54041FD /* InlineFlowLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24C7AEBB7798374A41E6008C /* InlineFlowLayoutTests.swift */; };
 		3DF1238D16FDD147F0AB268E /* LLMReferenceIndexBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E948EBF46AD798F1B107AA3 /* LLMReferenceIndexBuilderTests.swift */; };
+		0160AA4899F151E19B2A65C0 /* LexicalRetrievalFixturesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9102D6338EB5B04B6E8C044E /* LexicalRetrievalFixturesTests.swift */; };
 		1CFDFB6EB4E15BFD9CAE700F /* MainThreadPreparationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E142942034C0F6FA12FBAE09 /* MainThreadPreparationTests.swift */; };
 		4CD9F6770499AA9EFE8EB37A /* ReaderFollowUpTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8E4F39A182C787311F75455 /* ReaderFollowUpTests.swift */; };
 		31972E233BE191B933B3FED3 /* ReferenceDetectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C2CFFE5135629791C3DDDB4 /* ReferenceDetectorTests.swift */; };
@@ -216,6 +220,9 @@
 		D663A210AE029823641923CC /* LaTeXFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaTeXFormatter.swift; sourceTree = "<group>"; };
 		5FCACBA6DC2F9866C6D1FC11 /* LaTeXNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaTeXNormalizer.swift; sourceTree = "<group>"; };
 		AF5ECF8999EFF37DF0CB01E6 /* LexicalDocumentIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LexicalDocumentIndex.swift; sourceTree = "<group>"; };
+		315DCBD0D0ED80FD71654764 /* LexicalIndexCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LexicalIndexCache.swift; sourceTree = "<group>"; };
+		080DFFC54A41633874C5646D /* LexicalIndexGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LexicalIndexGate.swift; sourceTree = "<group>"; };
+		2C4BA4EA0D7C784CB5DED92E /* LexicalRetrievalFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LexicalRetrievalFixtures.swift; sourceTree = "<group>"; };
 		D32D7E880BDEDA190B62A6E9 /* LibrarySearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySearchService.swift; sourceTree = "<group>"; };
 		B0CDF65D849D0D9C71A1CEDD /* MessageContentParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageContentParser.swift; sourceTree = "<group>"; };
 		E16519BAE0FF498EAC5D7E94 /* OCRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRService.swift; sourceTree = "<group>"; };
@@ -319,6 +326,7 @@
 		3C10115F47FB2D7364EFCF7B /* HighlightModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightModelTests.swift; sourceTree = "<group>"; };
 		24C7AEBB7798374A41E6008C /* InlineFlowLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineFlowLayoutTests.swift; sourceTree = "<group>"; };
 		6E948EBF46AD798F1B107AA3 /* LLMReferenceIndexBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMReferenceIndexBuilderTests.swift; sourceTree = "<group>"; };
+		9102D6338EB5B04B6E8C044E /* LexicalRetrievalFixturesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LexicalRetrievalFixturesTests.swift; sourceTree = "<group>"; };
 		E142942034C0F6FA12FBAE09 /* MainThreadPreparationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainThreadPreparationTests.swift; sourceTree = "<group>"; };
 		B8E4F39A182C787311F75455 /* ReaderFollowUpTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFollowUpTests.swift; sourceTree = "<group>"; };
 		9C2CFFE5135629791C3DDDB4 /* ReferenceDetectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceDetectorTests.swift; sourceTree = "<group>"; };
@@ -399,6 +407,9 @@
 			D663A210AE029823641923CC /* LaTeXFormatter.swift */,
 			5FCACBA6DC2F9866C6D1FC11 /* LaTeXNormalizer.swift */,
 			AF5ECF8999EFF37DF0CB01E6 /* LexicalDocumentIndex.swift */,
+			315DCBD0D0ED80FD71654764 /* LexicalIndexCache.swift */,
+			080DFFC54A41633874C5646D /* LexicalIndexGate.swift */,
+			2C4BA4EA0D7C784CB5DED92E /* LexicalRetrievalFixtures.swift */,
 			D32D7E880BDEDA190B62A6E9 /* LibrarySearchService.swift */,
 			B0CDF65D849D0D9C71A1CEDD /* MessageContentParser.swift */,
 			E16519BAE0FF498EAC5D7E94 /* OCRService.swift */,
@@ -541,6 +552,7 @@
 			3C10115F47FB2D7364EFCF7B /* HighlightModelTests.swift */,
 			24C7AEBB7798374A41E6008C /* InlineFlowLayoutTests.swift */,
 			6E948EBF46AD798F1B107AA3 /* LLMReferenceIndexBuilderTests.swift */,
+			9102D6338EB5B04B6E8C044E /* LexicalRetrievalFixturesTests.swift */,
 			E142942034C0F6FA12FBAE09 /* MainThreadPreparationTests.swift */,
 			B8E4F39A182C787311F75455 /* ReaderFollowUpTests.swift */,
 			9C2CFFE5135629791C3DDDB4 /* ReferenceDetectorTests.swift */,
@@ -622,6 +634,9 @@
 			28FEE8CE2DF1856473548E60,
 			EF637945BB866244086487A0,
 			802AB9CF4A6B2BED93369CF3,
+			4FB7FBA89A08F60B91190905,
+			2DBC631616766D6A7069F257,
+			672BA0147CD05580FB074472,
 			A1F9857930D3A79F0CFB94C2,
 			80402813F9CC0055E1427EA5,
 			8E10D9EBAAD92CF287F563B0,
@@ -723,6 +738,7 @@
 			627CA38A342857C3F0081820,
 			634DC4BA9F198E29F54041FD,
 			3DF1238D16FDD147F0AB268E,
+			0160AA4899F151E19B2A65C0,
 			1CFDFB6EB4E15BFD9CAE700F,
 			4CD9F6770499AA9EFE8EB37A,
 			31972E233BE191B933B3FED3,

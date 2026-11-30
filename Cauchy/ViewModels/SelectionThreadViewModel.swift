@@ -28,9 +28,11 @@ final class SelectionThreadViewModel {
         loadedAssistant = made
         return made
     }
-    /// Injected by WorkspaceViewModel once the background build finishes; nil
-    /// until then (asks simply run without retrieved passages).
+    /// Hybrid passage index for the open document. Nil until the first ask
+    /// builds it or loads the per-document cache. Asks wait on
+    /// `documentIndexProvider` so retrieval sees a finished fused ranking.
     var documentIndex: (any DocumentIndexProtocol)?
+    var documentIndexProvider: (@MainActor () async -> (any DocumentIndexProtocol)?)?
     /// The workspace's reference index — exact statements of numbered
     /// definitions/theorems, injected into asks as ground truth. Wired once by
     /// WorkspaceViewModel (the same instance is cleared/refilled per document).
@@ -219,8 +221,14 @@ final class SelectionThreadViewModel {
         }
 
         // Retrieval happens now — at ask time — because the query needs the
-        // question; the session context predates it. Structure is built off
-        // the main thread; a stop or a document change drops it.
+        // question; the session context predates it. The index build waits
+        // here too, after the question is on screen, and only when this
+        // document does not already have one. Structure is built off the
+        // main thread; a stop or a document change drops it.
+        if documentIndex == nil, let documentIndexProvider {
+            _ = await documentIndexProvider()
+            guard !Task.isCancelled else { throw CancellationError() }
+        }
         var retrieval = await retrieveContext(
             question: trimmed,
             thread: thread,

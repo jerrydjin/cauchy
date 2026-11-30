@@ -22,6 +22,7 @@ final class PerfAudit {
     private let pdfURL: URL
     private let dumpURL: URL?
     private let opensDocument: Bool
+    private let splitsStages: Bool
 
     init() {
         var pdf: String?
@@ -47,6 +48,7 @@ final class PerfAudit {
         self.pdfURL = URL(fileURLWithPath: pdf ?? "")
         self.dumpURL = dump.map { URL(fileURLWithPath: $0) }
         self.opensDocument = mode == "open"
+        self.splitsStages = mode == "split"
     }
 
     func run() -> Int32 {
@@ -56,7 +58,10 @@ final class PerfAudit {
         }
         emit("PERF_NOTE\thost\t\(sysctlString("hw.model")) \(sysctlString("machdep.cpu.brand_string")) ncpu=\(sysctlInt32("hw.ncpu"))")
         emit("PERF_NOTE\tos\t\(ProcessInfo.processInfo.operatingSystemVersionString)")
-        emit("PERF_NOTE\tmode\t\(opensDocument ? "open" : "index")")
+        emit("PERF_NOTE\tmode\t\(opensDocument ? "open" : (splitsStages ? "split" : "index"))")
+        if splitsStages {
+            return splitStages()
+        }
 
         let openCPUStart = cpuSeconds()
         let openWallStart = CFAbsoluteTimeGetCurrent()
@@ -106,6 +111,64 @@ final class PerfAudit {
                 return 1
             }
         }
+        return 0
+    }
+
+    /// One pass that attributes indexSinglePageFromSource. Not part of the
+    /// median. The same calls exist in the before and after binaries.
+    private func splitStages() -> Int32 {
+        guard let document = PDFDocument(url: pdfURL) else {
+            FileHandle.standardError.write(Data("unreadable pdf\n".utf8))
+            return 2
+        }
+        var textMS = 0.0
+        var preprocessMS = 0.0
+        var positionMS = 0.0
+        var declarationMS = 0.0
+        var fallbackMS = 0.0
+        for pageIndex in 0..<document.pageCount {
+            guard let page = document.page(at: pageIndex) else { continue }
+            let bounds = page.bounds(for: .mediaBox)
+            let textStart = CFAbsoluteTimeGetCurrent()
+            let raw = page.selection(for: bounds)?.string ?? ""
+            textMS += (CFAbsoluteTimeGetCurrent() - textStart) * 1000
+
+            let formatStart = CFAbsoluteTimeGetCurrent()
+            _ = LLMReferenceIndexSupport.preprocessPageText(raw)
+            preprocessMS += (CFAbsoluteTimeGetCurrent() - formatStart) * 1000
+
+            let positionStart = CFAbsoluteTimeGetCurrent()
+            let equationLabelX = LLMReferenceIndexSupport.equationLabelPositions(in: raw, on: page)
+            positionMS += (CFAbsoluteTimeGetCurrent() - positionStart) * 1000
+
+            let declarationStart = CFAbsoluteTimeGetCurrent()
+            _ = LLMReferenceIndexSupport.declarationMatches(
+                in: raw,
+                equationLabelX: equationLabelX
+            )
+            declarationMS += (CFAbsoluteTimeGetCurrent() - declarationStart) * 1000
+
+            let following: String
+            if pageIndex + 1 < document.pageCount, let next = document.page(at: pageIndex + 1) {
+                let nextBounds = next.bounds(for: .mediaBox)
+                following = next.selection(for: nextBounds)?.string ?? ""
+            } else {
+                following = ""
+            }
+            let fallbackStart = CFAbsoluteTimeGetCurrent()
+            _ = LLMReferenceIndexSupport.sourceDeclarationFallbacks(
+                sourceText: raw,
+                pageIndex: pageIndex,
+                equationLabelX: equationLabelX,
+                followingPageText: following
+            )
+            fallbackMS += (CFAbsoluteTimeGetCurrent() - fallbackStart) * 1000
+        }
+        perf("split_text_ms", textMS, "ms", "page.selection(for: mediaBox)?.string, the call fullPageText makes")
+        perf("split_preprocess_ms", preprocessMS, "ms", "preprocessPageText / LaTeXFormatter.format")
+        perf("split_positions_ms", positionMS, "ms", "equationLabelPositions")
+        perf("split_declaration_ms", declarationMS, "ms", "one declarationMatches per page")
+        perf("split_fallback_ms", fallbackMS, "ms", "sourceDeclarationFallbacks, reusing matches on this branch")
         return 0
     }
 

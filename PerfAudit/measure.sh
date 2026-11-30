@@ -14,13 +14,17 @@ git fetch --depth 1 origin main
 
 primary="2609.00233"
 src="Cauchy/Services/LLMReferenceIndexBuilder.swift"
+fmt="Cauchy/Services/LaTeXFormatter.swift"
 backup="$(mktemp)"
+fmtbackup="$(mktemp)"
 cp "$src" "$backup"
-restore() { cp "$backup" "$src"; }
+cp "$fmt" "$fmtbackup"
+restore() { cp "$backup" "$src"; cp "$fmtbackup" "$fmt"; }
 trap restore EXIT
 
 echo "BUILD before $(git rev-parse origin/main)"
 git show "origin/main:$src" > "$src"
+git show "origin/main:$fmt" > "$fmt"
 bash PerfAudit/build.sh
 cp "$(cat "$out/binary-path.txt")" "$out/cauchy-before"
 
@@ -48,6 +52,14 @@ run_one() {
 for n in 1 2 3; do
   run_one before open "$primary" "$n"
   run_one after open "$primary" "$n"
+done
+
+# One extra pass that attributes the indexer. It does not write a dump the
+# equality check compares, and it is not part of the median.
+for tag in before after; do
+  "$out/cauchy-$tag" --mode split --pdf "$papers/${primary}.pdf" \
+    > "$out/${tag}-split.tsv"
+  echo "RAN $tag split"
 done
 
 shopt -s nullglob
@@ -131,6 +143,27 @@ lines.append("indexer_stage_ms is the wall time of indexSinglePageFromSource acr
 print("\n".join(lines))
 (out / "summary.md").write_text("\n".join(lines) + "\n")
 PY
+
+{
+  echo ""
+  echo "## Stage split (one pass, not in the median)"
+  echo ""
+  echo "| Stage | before | after |"
+  echo "| --- | ---: | ---: |"
+  python3 - <<'PY'
+from pathlib import Path
+def grab(tag):
+    found = {}
+    for line in Path(f"PerfAudit/out/{tag}-split.tsv").read_text().splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and parts[0] == "PERF" and parts[1].startswith("split_"):
+            found[parts[1]] = float(parts[2])
+    return found
+before, after = grab("before"), grab("after")
+for key in ("split_text_ms", "split_preprocess_ms", "split_positions_ms", "split_declaration_ms", "split_fallback_ms"):
+    print(f"| {key} | {before.get(key, float('nan')):.1f} | {after.get(key, float('nan')):.1f} |")
+PY
+} >> "$out/summary.md"
 
 echo "COMPARE indexes"
 fail=0

@@ -66,7 +66,7 @@ enum LaTeXFormatter {
                         result += "$"
                         inMath = false
                     }
-                    result += convertFractionPatterns(in: String(char))
+                    result.append(char)
                 }
             }
         }
@@ -78,9 +78,14 @@ enum LaTeXFormatter {
         return convertFractionPatterns(in: result)
     }
 
+    /// A single character cannot match a fraction. The scan runs once, on the
+    /// finished string, instead of compiling this expression for every character.
+    private static let fractionPattern = try! NSRegularExpression(
+        pattern: #"(?<=\$|\s|^)(\d+|\w+)/(\d+|\w+)(?=\$|\s|$)"#
+    )
+
     private static func convertFractionPatterns(in text: String) -> String {
-        let pattern = #"(?<=\$|\s|^)(\d+|\w+)/(\d+|\w+)(?=\$|\s|$)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let regex = fractionPattern
         let range = NSRange(text.startIndex..., in: text)
         var output = text
         let matches = regex.matches(in: text, range: range).reversed()

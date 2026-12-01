@@ -35,3 +35,9 @@ Benchmarks/arxiv_scorecard/cache/
 Benchmarks/retrieval_check/papers/
 Benchmarks/retrieval_check/.build-stage/
 Benchmarks/retrieval_check/out/
+
+# Open-cost PDFs and build products. The harness stays; the reports do not.
+Benchmarks/open_cost/papers/
+Benchmarks/open_cost/.build-stage-bm25/
+Benchmarks/open_cost/.build-stage-main/
+Benchmarks/open_cost/out/

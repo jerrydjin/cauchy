@@ -1,0 +1,104 @@
+name: Open cost
+
+# Build CPU, the first ask after the index exists, and idle CPU after open.
+# Lives only on this branch. The product pull request does not run it.
+on:
+  push:
+    branches: [perf-audit/bm25-open]
+    paths-ignore:
+      - Benchmarks/open_cost/RESULTS.md
+  workflow_dispatch:
+
+concurrency:
+  group: open-cost-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  open-cost:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download arXiv 2609.00233 and the 12 question-set PDFs
+        run: |
+          set -euo pipefail
+          mkdir -p Benchmarks/open_cost/papers
+          curl -fsSL -A "cauchy-open-cost" \
+            -o Benchmarks/open_cost/papers/2609.00233.pdf \
+            "https://arxiv.org/pdf/2609.00233.pdf"
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          digest = hashlib.sha256(Path("Benchmarks/open_cost/papers/2609.00233.pdf").read_bytes()).hexdigest()
+          expected = "7004eacb399e7f4e28b8214a7ad24e0cb4c72c222c7776a127ebbb5628608815"
+          if digest != expected:
+              raise SystemExit(f"2609.00233 sha256 {digest}")
+          PY
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          fixture = json.loads(Path("Benchmarks/retrieval_check/questions.json").read_text())
+          Path("/tmp/open-cost-ids.txt").write_text(
+              "\n".join(paper["id"] for paper in fixture["papers"]) + "\n"
+          )
+          PY
+          while read -r arxiv_id; do
+            curl -fsSL -A "cauchy-open-cost" \
+              -o "Benchmarks/open_cost/papers/${arxiv_id}.pdf" \
+              "https://arxiv.org/pdf/${arxiv_id}.pdf"
+          done < /tmp/open-cost-ids.txt
+
+      - name: Build the BM25 and main open-cost binaries
+        run: |
+          bash Benchmarks/open_cost/build.sh bm25
+          bash Benchmarks/open_cost/build.sh main
+
+      - name: Time three opens of each index
+        run: |
+          set -euo pipefail
+          bm25="$(cat Benchmarks/open_cost/out/binary-bm25.txt)"
+          main="$(cat Benchmarks/open_cost/out/binary-main.txt)"
+          pdf_args=()
+          while read -r arxiv_id; do
+            pdf_args+=(--pdf "Benchmarks/open_cost/papers/${arxiv_id}.pdf")
+          done < /tmp/open-cost-ids.txt
+          for run in 1 2 3; do
+            "$bm25" --label bm25 --idle-ms 5000 \
+              --pdf Benchmarks/open_cost/papers/2609.00233.pdf \
+              --output "Benchmarks/open_cost/out/bm25-2609-run-${run}.json"
+            "$main" --label main --idle-ms 5000 \
+              --pdf Benchmarks/open_cost/papers/2609.00233.pdf \
+              --output "Benchmarks/open_cost/out/main-2609-run-${run}.json"
+            "$bm25" --label bm25 --idle-ms 0 \
+              --output "Benchmarks/open_cost/out/bm25-12-run-${run}.json" \
+              "${pdf_args[@]}"
+            "$main" --label main --idle-ms 0 \
+              --output "Benchmarks/open_cost/out/main-12-run-${run}.json" \
+              "${pdf_args[@]}"
+          done
+          python3 Benchmarks/open_cost/summarize.py \
+            Benchmarks/open_cost/out/bm25-2609-run-1.json \
+            Benchmarks/open_cost/out/bm25-2609-run-2.json \
+            Benchmarks/open_cost/out/bm25-2609-run-3.json
+          python3 Benchmarks/open_cost/summarize.py \
+            Benchmarks/open_cost/out/main-2609-run-1.json \
+            Benchmarks/open_cost/out/main-2609-run-2.json \
+            Benchmarks/open_cost/out/main-2609-run-3.json
+          python3 Benchmarks/open_cost/summarize.py \
+            Benchmarks/open_cost/out/bm25-12-run-1.json \
+            Benchmarks/open_cost/out/bm25-12-run-2.json \
+            Benchmarks/open_cost/out/bm25-12-run-3.json
+          python3 Benchmarks/open_cost/summarize.py \
+            Benchmarks/open_cost/out/main-12-run-1.json \
+            Benchmarks/open_cost/out/main-12-run-2.json \
+            Benchmarks/open_cost/out/main-12-run-3.json
+
+      - name: Upload open-cost reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-cost
+          path: Benchmarks/open_cost/out/*.json
+          if-no-files-found: ignore

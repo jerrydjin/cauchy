@@ -12,6 +12,7 @@ on:
       - main
       - cursor/jerry-73-named-search-2149
       - cursor/reader-fixes-combined-b890
+      - cursor/retrieval-check-d638
   workflow_dispatch:
 
 concurrency:
@@ -100,7 +101,7 @@ jobs:
           path: Snapshots/out/*.png
           if-no-files-found: error
 
-  # Passage retrieval for LexicalDocumentIndex. Three runs must return the
+  # BM25 passage retrieval for LexicalDocumentIndex. Three runs must return the
   # same pages and ranks. The questions are from the dev and wide scorecard
   # papers; the PDFs are downloaded here and are not committed.
   retrieval-check:

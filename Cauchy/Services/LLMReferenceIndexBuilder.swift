@@ -1688,8 +1688,7 @@ enum LLMReferenceIndexBuilder {
             let snapshot = DocumentReferenceIndexSnapshot(
                 entries: entries,
                 pageCount: pageCount,
-                mentionGraph: mentionGraph,
-                bodyEmbeddings: DocumentReferenceIndexSnapshot.computeBodyEmbeddings(for: entries)
+                mentionGraph: mentionGraph
             )
             return BuildOutcome(
                 snapshot: snapshot,
@@ -1808,8 +1807,7 @@ enum LLMReferenceIndexBuilder {
         let snapshot = DocumentReferenceIndexSnapshot(
             entries: merged,
             pageCount: pageCount,
-            mentionGraph: mentionGraph,
-            bodyEmbeddings: DocumentReferenceIndexSnapshot.computeBodyEmbeddings(for: merged)
+            mentionGraph: mentionGraph
         )
         failed.sort()
 

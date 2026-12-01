@@ -11,7 +11,6 @@ mkdir -p "$stage/Sources/RetrievalCheck" "$out"
 
 cp "$root/Cauchy/Services/DocumentIndex.swift" "$stage/Sources/RetrievalCheck/DocumentIndex.swift"
 cp "$root/Cauchy/Services/LexicalDocumentIndex.swift" "$stage/Sources/RetrievalCheck/LexicalDocumentIndex.swift"
-cp "$root/Cauchy/Services/SentenceEmbedder.swift" "$stage/Sources/RetrievalCheck/SentenceEmbedder.swift"
 cp "$root/Benchmarks/retrieval_check/RetrievalCheckMain.swift" "$stage/Sources/RetrievalCheck/RetrievalCheckMain.swift"
 
 cat > "$stage/Package.swift" <<'EOF'
@@ -28,8 +27,7 @@ let package = Package(
                 .swiftLanguageMode(.v5)
             ],
             linkerSettings: [
-                .linkedFramework("PDFKit"),
-                .linkedFramework("NaturalLanguage")
+                .linkedFramework("PDFKit")
             ]
         )
     ]

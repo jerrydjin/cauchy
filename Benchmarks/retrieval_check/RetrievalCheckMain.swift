@@ -4,12 +4,9 @@ import PDFKit
 
 /// Passage-retrieval check for `LexicalDocumentIndex`.
 ///
-/// One question is embedded and retrieved the way `AskContextRetriever` does
-/// when the reader has no selection and no current page: the query is the
-/// question plus a trailing space, the query vector comes from
-/// `SentenceEmbedder`, and the top 5 passages are reciprocal-rank fusion of
-/// BM25 with the semantic ranking. The BM25 column passes `queryVector: nil`,
-/// which is the app's lexical-only path.
+/// One question is retrieved the way `AskContextRetriever` does when the
+/// reader has no selection and no current page: the query is the question
+/// plus a trailing space, and the top 5 passages are BM25.
 ///
 /// Gold spans are checked against PDFKit page text before any score is
 /// recorded. A missing span fails the run.
@@ -49,10 +46,8 @@ struct QuestionScore: Encodable {
     var cohort: String
     var type: String
     var goldPages: [Int]
-    var fusedPages: [Int]
-    var fusedRank: Int
-    var bm25Pages: [Int]
-    var bm25Rank: Int
+    var pages: [Int]
+    var rank: Int
 }
 
 struct PaperTiming: Encodable {
@@ -68,8 +63,6 @@ struct Report: Encodable {
 }
 
 struct TimingBlock: Encodable {
-    var queryModelLoadCpuMs: Int
-    var queryModelLoadWallMs: Int
     var papers: [PaperTiming]
 }
 
@@ -148,10 +141,7 @@ func requireGoldSpans(questions: [Question], papersDirectory: URL) throws {
 
 func score(
     questions: [Question],
-    papersDirectory: URL,
-    queryModel: SentenceEmbedder.Model,
-    queryModelLoadCpuMs: Int,
-    queryModelLoadWallMs: Int
+    papersDirectory: URL
 ) throws -> Report {
     let grouped = Dictionary(grouping: questions, by: \.paper)
     let paperOrder = questions.reduce(into: [String]()) { order, question in
@@ -172,14 +162,14 @@ func score(
         let buildWall = Clock.wall() - wallStart
 
         guard let first = paperQuestions.first else { continue }
-        _ = try retrieve(first, index: index, queryModel: queryModel).fused
+        _ = retrieve(first, index: index)
         let firstAsk = Clock.wall() - wallStart
 
         // The first question was answered inside the first-ask clock. Score
         // every question, including that one, with a fresh call. Retrieval is
         // a pure function of the index and the query.
         for question in paperQuestions {
-            let result = try retrieve(question, index: index, queryModel: queryModel)
+            let retrieved = retrieve(question, index: index)
             let gold = question.goldPages
             scores.append(QuestionScore(
                 id: question.id,
@@ -187,10 +177,8 @@ func score(
                 cohort: question.cohort,
                 type: question.type,
                 goldPages: gold,
-                fusedPages: result.fused,
-                fusedRank: rank(of: result.fused, gold: gold),
-                bm25Pages: result.lexical,
-                bm25Rank: rank(of: result.lexical, gold: gold)
+                pages: retrieved,
+                rank: rank(of: retrieved, gold: gold)
             ))
         }
         timings.append(PaperTiming(
@@ -202,37 +190,18 @@ func score(
     }
     return Report(
         questions: scores,
-        timings: TimingBlock(
-            queryModelLoadCpuMs: queryModelLoadCpuMs,
-            queryModelLoadWallMs: queryModelLoadWallMs,
-            papers: timings
-        )
+        timings: TimingBlock(papers: timings)
     )
 }
 
-func retrieve(
-    _ question: Question,
-    index: LexicalDocumentIndex,
-    queryModel: SentenceEmbedder.Model
-) throws -> (fused: [Int], lexical: [Int]) {
+func retrieve(_ question: Question, index: LexicalDocumentIndex) -> [Int] {
     let selectedText = ""
     let query = question.question + " " + selectedText.prefix(200)
-    guard let queryVector = queryModel.vector(for: String(query)) else {
-        throw CheckError.message("query embedding failed for \(question.id)")
-    }
-    let fused = index.passageRecords(
+    return pages(of: index.passageRecords(
         matching: String(query),
-        queryVector: queryVector,
         limit: 5,
         excludingPage: nil
-    )
-    let lexical = index.passageRecords(
-        matching: String(query),
-        queryVector: nil,
-        limit: 5,
-        excludingPage: nil
-    )
-    return (pages(of: fused), pages(of: lexical))
+    ))
 }
 
 func argument(_ name: String) -> String? {
@@ -261,26 +230,17 @@ struct RetrievalCheckMain {
             }
             let papersDirectory = URL(fileURLWithPath: papersPath, isDirectory: true)
             try requireGoldSpans(questions: fixture.questions, papersDirectory: papersDirectory)
-            let loadWall = Clock.wall()
-            let loadCpu = Clock.cpu()
-            guard let queryModel = SentenceEmbedder.makeModel() else {
-                throw CheckError.message("NLContextualEmbedding failed to load; fused retrieval cannot be scored")
-            }
             let report = try score(
                 questions: fixture.questions,
-                papersDirectory: papersDirectory,
-                queryModel: queryModel,
-                queryModelLoadCpuMs: Int((Clock.cpu() - loadCpu) / 1_000_000),
-                queryModelLoadWallMs: Int((Clock.wall() - loadWall) / 1_000_000)
+                papersDirectory: papersDirectory
             )
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.keyEncodingStrategy = .convertToSnakeCase
             let data = try encoder.encode(report)
             try data.write(to: URL(fileURLWithPath: outputPath))
-            let fusedHits = report.questions.filter { $0.fusedRank > 0 }.count
-            let lexicalHits = report.questions.filter { $0.bm25Rank > 0 }.count
-            print("scored \(report.questions.count) questions, fused hit@5 \(fusedHits), bm25 hit@5 \(lexicalHits)")
+            let hits = report.questions.filter { $0.rank > 0 }.count
+            print("scored \(report.questions.count) questions, hit@5 \(hits)")
         } catch {
             let message = "retrieval check failed: \(error)\n"
             FileHandle.standardError.write(Data(message.utf8))

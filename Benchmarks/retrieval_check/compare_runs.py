@@ -21,10 +21,8 @@ def signature(payload: dict) -> list:
         rows.append({
             "id": question["id"],
             "paper": question["paper"],
-            "fused_pages": question["fused_pages"],
-            "fused_rank": question["fused_rank"],
-            "bm25_pages": question["bm25_pages"],
-            "bm25_rank": question["bm25_rank"],
+            "pages": question["pages"],
+            "rank": question["rank"],
         })
     return rows
 
@@ -52,32 +50,23 @@ def summarize(payload: dict) -> str:
     questions = payload["questions"]
     lines = []
     lines.append(f"questions {len(questions)} papers {len({q['paper'] for q in questions})}")
-    fused = [q["fused_rank"] for q in questions]
-    lexical = [q["bm25_rank"] for q in questions]
+    ranks = [q["rank"] for q in questions]
     lines.append(
-        "total fused  "
-        f"hit@1 {fmt_rate(*rate(fused, 1))}  "
-        f"hit@5 {fmt_rate(*rate(fused, 5))}  "
-        f"MRR {fmt_mrr(fused)}"
-    )
-    lines.append(
-        "total bm25   "
-        f"hit@1 {fmt_rate(*rate(lexical, 1))}  "
-        f"hit@5 {fmt_rate(*rate(lexical, 5))}  "
-        f"MRR {fmt_mrr(lexical)}"
+        "total  "
+        f"hit@1 {fmt_rate(*rate(ranks, 1))}  "
+        f"hit@5 {fmt_rate(*rate(ranks, 5))}  "
+        f"MRR {fmt_mrr(ranks)}"
     )
     lines.append("")
-    lines.append("paper cohort n fused_hit@1 fused_hit@5 fused_mrr bm25_hit@1 bm25_hit@5 bm25_mrr")
+    lines.append("paper cohort n hit@1 hit@5 mrr")
     by_paper: dict[str, list] = defaultdict(list)
     for question in questions:
         by_paper[question["paper"]].append(question)
     for paper, rows in by_paper.items():
-        fused_ranks = [row["fused_rank"] for row in rows]
-        lexical_ranks = [row["bm25_rank"] for row in rows]
+        paper_ranks = [row["rank"] for row in rows]
         lines.append(
             f"{paper} {rows[0]['cohort']} {len(rows)} "
-            f"{fmt_rate(*rate(fused_ranks, 1))} {fmt_rate(*rate(fused_ranks, 5))} {fmt_mrr(fused_ranks)} "
-            f"{fmt_rate(*rate(lexical_ranks, 1))} {fmt_rate(*rate(lexical_ranks, 5))} {fmt_mrr(lexical_ranks)}"
+            f"{fmt_rate(*rate(paper_ranks, 1))} {fmt_rate(*rate(paper_ranks, 5))} {fmt_mrr(paper_ranks)}"
         )
     return "\n".join(lines)
 
@@ -121,6 +110,33 @@ def main() -> None:
     print(summarize(payloads[0]))
     print(timing_table(payloads))
     print("determinism ok: 3 runs, identical pages and ranks")
+    questions = payloads[0]["questions"]
+    ranks = [question["rank"] for question in questions]
+    hit5, total = rate(ranks, 5)
+    score = mrr(ranks)
+    if hit5 < 57 or total != 72 or score < 0.5514 - 1e-9:
+        raise SystemExit(f"below the BM25 baseline: hit@5 {hit5}/{total} MRR {score:.4f}")
+    floor = {
+        "2610.20976": 4,
+        "2610.21341": 5,
+        "2610.19333": 5,
+        "2610.13792": 6,
+        "2610.14991": 4,
+        "2610.21627": 5,
+        "2301.02591": 5,
+        "2301.13423": 5,
+        "2201.01899": 2,
+        "2102.00901": 5,
+        "2501.06662": 5,
+        "2301.02670": 6,
+    }
+    by_paper = defaultdict(list)
+    for question in questions:
+        by_paper[question["paper"]].append(question["rank"])
+    for paper, paper_ranks in by_paper.items():
+        hits, _ = rate(paper_ranks, 5)
+        if hits < floor[paper]:
+            raise SystemExit(f"{paper} hit@5 {hits}/6 is below the BM25 baseline {floor[paper]}/6")
 
 
 if __name__ == "__main__":

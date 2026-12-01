@@ -23,44 +23,23 @@ protocol DocumentIndexProtocol: Sendable {
     /// already reading (its text is in the prompt as surrounding context).
     func passages(matching query: String, limit: Int, excludingPage: Int?) -> [String]
 
-    /// Hybrid variant: implementations that hold chunk embeddings fuse lexical
-    /// and semantic rankings when a query embedding is supplied. Defaults to
-    /// the lexical-only method.
-    func passages(
-        matching query: String,
-        queryVector: [Float]?,
-        limit: Int,
-        excludingPage: Int?
-    ) -> [String]
-
     /// Same ranked passages, with strict source spans when available. Older
     /// or test implementations may return nil locations rather than inventing
     /// coordinates from a page label.
     func passageRecords(
         matching query: String,
-        queryVector: [Float]?,
         limit: Int,
         excludingPage: Int?
     ) -> [DocumentPassage]
 }
 
 extension DocumentIndexProtocol {
-    func passages(
-        matching query: String,
-        queryVector: [Float]?,
-        limit: Int,
-        excludingPage: Int?
-    ) -> [String] {
-        passages(matching: query, limit: limit, excludingPage: excludingPage)
-    }
-
     func passageRecords(
         matching query: String,
-        queryVector: [Float]?,
         limit: Int,
         excludingPage: Int?
     ) -> [DocumentPassage] {
-        passages(matching: query, queryVector: queryVector, limit: limit, excludingPage: excludingPage)
+        passages(matching: query, limit: limit, excludingPage: excludingPage)
             .map { DocumentPassage(text: $0, location: nil) }
     }
 }

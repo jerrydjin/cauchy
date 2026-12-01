@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PDFKit
 
 /// Immutable hybrid index over paragraph-sized chunks of the document, built
@@ -31,6 +32,11 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
     /// Opens its own PDFDocument instance so background building never races
     /// the live PDFView (same pattern as LLMReferenceIndexBuilder).
     nonisolated static func build(documentURL: URL) -> LexicalDocumentIndex? {
+        #if EMBED_PROFILE
+        if EmbedBuildProbe.session != nil {
+            return buildProfiled(documentURL: documentURL)
+        }
+        #endif
         guard let document = PDFDocument(url: documentURL) else { return nil }
 
         var chunks: [Chunk] = []
@@ -84,6 +90,104 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
             averageTokenCount: averageTokenCount
         )
     }
+
+    #if EMBED_PROFILE
+    /// Same index as `build`, with a chained CPU clock around each stage and
+    /// signposts around model load and the embed loop. Compiled only into the
+    /// profile harness. `EmbedBuildProbe.session` must already be set; the
+    /// unprofiled `build` above is what production and the stock harness run.
+    private nonisolated static func buildProfiled(documentURL: URL) -> LexicalDocumentIndex? {
+        guard let probe = EmbedBuildProbe.session else { return nil }
+        probe.noteThread()
+        let buildState = probe.beginLexicalBuild()
+        defer { probe.endLexicalBuild(buildState) }
+
+        var mark = EmbedTick.now()
+        func close(_ name: String) {
+            let now = EmbedTick.now()
+            probe.addExclusive(name, mark, now)
+            mark = now
+        }
+
+        guard let document = PDFDocument(url: documentURL) else { return nil }
+        close("pdf_open")
+        probe.pageCount = document.pageCount
+
+        var chunks: [Chunk] = []
+        for pageIndex in 0..<document.pageCount {
+            guard let text = document.page(at: pageIndex)?.string else {
+                close("page_string")
+                continue
+            }
+            close("page_string")
+            let texts = chunkTexts(from: text)
+            close("chunk_texts")
+            var sourceCursor = 0
+            for chunkText in texts {
+                let location = sourceLocation(
+                    for: chunkText,
+                    in: text,
+                    pageIndex: pageIndex,
+                    after: sourceCursor
+                )
+                if let location { sourceCursor = location.endOffset }
+                close("source_location")
+                let tokens = tokenize(chunkText)
+                guard tokens.count >= 8 else {
+                    close("tokenize_tf")
+                    continue
+                }
+                var frequencies: [String: Int] = [:]
+                for token in tokens {
+                    frequencies[token, default: 0] += 1
+                }
+                chunks.append(Chunk(
+                    pageIndex: pageIndex,
+                    text: chunkText,
+                    location: location,
+                    termFrequencies: frequencies,
+                    tokenCount: tokens.count
+                ))
+                close("tokenize_tf")
+            }
+        }
+        guard !chunks.isEmpty else { return nil }
+        probe.chunkCount = chunks.count
+
+        var documentFrequencies: [String: Int] = [:]
+        for chunk in chunks {
+            for term in chunk.termFrequencies.keys {
+                documentFrequencies[term, default: 0] += 1
+            }
+        }
+        let averageTokenCount = Double(chunks.reduce(0) { $0 + $1.tokenCount }) / Double(chunks.count)
+        close("doc_freq")
+
+        var chunkEmbeddings: [[Float]?]?
+        let modelState = probe.beginModelMake()
+        if let model = SentenceEmbedder.makeModel() {
+            probe.endModelMake(modelState)
+            close("model_make")
+            let embedState = probe.beginEmbedLoop()
+            chunkEmbeddings = chunks.map { SentenceEmbedder.vector(for: $0.text, using: model) }
+            probe.endEmbedLoop(embedState)
+            close("embed_loop")
+        } else {
+            probe.endModelMake(modelState)
+            close("model_make")
+            probe.modelFailed = true
+        }
+
+        let index = LexicalDocumentIndex(
+            chunks: chunks,
+            chunkEmbeddings: chunkEmbeddings,
+            documentFrequencies: documentFrequencies,
+            averageTokenCount: averageTokenCount
+        )
+        close("index_init")
+        return index
+    }
+    #endif
 
     func passages(matching query: String, limit: Int, excludingPage: Int?) -> [String] {
         passages(matching: query, queryVector: nil, limit: limit, excludingPage: excludingPage)

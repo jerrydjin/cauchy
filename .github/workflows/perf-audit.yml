@@ -1,0 +1,127 @@
+name: Embedding profile
+
+# Throwaway measurements for branches named perf-audit/*. Do not merge.
+# Times LexicalDocumentIndex embedding on the macOS runner. Not a product build.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'perf-audit/**'
+    paths-ignore:
+      - 'PerfAudit/RESULTS.md'
+
+concurrency:
+  group: embed-profile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: xcode-27
+    timeout-minutes: 70
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download arXiv 2609.00233
+        run: |
+          set -euo pipefail
+          mkdir -p PerfAudit/papers PerfAudit/out
+          curl -fL --retry 5 --retry-delay 2 -A 'cauchy-perf-audit' -o PerfAudit/papers/2609.00233.pdf "https://arxiv.org/pdf/2609.00233.pdf"
+          head -c 5 PerfAudit/papers/2609.00233.pdf | grep -q '%PDF'
+          ls -l PerfAudit/papers/2609.00233.pdf
+          sw_vers
+          sysctl -n hw.model hw.ncpu hw.memsize machdep.cpu.brand_string || true
+
+      - name: Build harness
+        run: bash PerfAudit/build.sh
+
+      - name: Measure
+        run: |
+          set -uo pipefail
+          pdf="PerfAudit/papers/2609.00233.pdf"
+          stock="$(cat PerfAudit/out/binary-stock.txt)"
+          probe="$(cat PerfAudit/out/binary-probe.txt)"
+          test -x "$stock"
+          test -x "$probe"
+          : > PerfAudit/out/failures.txt
+          run_one() {
+            local name="$1"
+            shift
+            echo "BEGIN $name"
+            if "$@"; then
+              echo "OK $name"
+            else
+              echo "FAILED $name exit=$?" | tee -a PerfAudit/out/failures.txt
+            fi
+          }
+          run_one catalog "$stock" --mode catalog --pdf "$pdf" --run catalog --output PerfAudit/out/catalog.tsv
+          for i in 1 2 3; do
+            run_one "stock-$i" /usr/bin/time -l -o "PerfAudit/out/stock-$i.time" "$stock" --mode stock --pdf "$pdf" --run "$i" --qos utility --output "PerfAudit/out/stock-$i.tsv"
+            run_one "profile-$i" /usr/bin/time -l -o "PerfAudit/out/profile-$i.time" "$probe" --mode profile --pdf "$pdf" --run "$i" --qos utility --output "PerfAudit/out/profile-$i.tsv"
+          done
+          run_one stock-user /usr/bin/time -l -o PerfAudit/out/stock-user.time "$stock" --mode stock --pdf "$pdf" --run user --qos user-initiated --output PerfAudit/out/stock-user.tsv
+          for i in 1 2 3; do
+            order="serial-first"
+            if [[ "$i" == "2" ]]; then order="concurrent-first"; fi
+            run_one "concurrent-$i" "$stock" --mode concurrent --pdf "$pdf" --run "$i" --order "$order" --qos utility --output "PerfAudit/out/concurrent-$i.tsv"
+            run_one "sentence-$i" "$stock" --mode sentence --pdf "$pdf" --run "$i" --qos utility --output "PerfAudit/out/sentence-$i.tsv"
+            run_one "grouped-$i" "$stock" --mode grouped --pdf "$pdf" --run "$i" --qos utility --output "PerfAudit/out/grouped-$i.tsv"
+          done
+          if [[ -s PerfAudit/out/failures.txt ]]; then
+            echo "measurement failures:"
+            cat PerfAudit/out/failures.txt
+            exit 1
+          fi
+
+      - name: Sample one profile run
+        if: always()
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          pdf="PerfAudit/papers/2609.00233.pdf"
+          probe="$(cat PerfAudit/out/binary-probe.txt)"
+          "$probe" --mode profile --pdf "$pdf" --run sample --qos utility --output PerfAudit/out/profile-sample.tsv &
+          pid=$!
+          /usr/bin/sample "$pid" 35 -file PerfAudit/out/sample.txt -mayDie || echo "sample failed"
+          wait "$pid" || echo "sampled profile exited $?"
+          if [[ -f PerfAudit/out/sample.txt ]]; then
+            sed -n '/Call graph/,+100p' PerfAudit/out/sample.txt > PerfAudit/out/sample-excerpt.txt || true
+          fi
+
+      - name: Time Profiler
+        if: always()
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          pdf="PerfAudit/papers/2609.00233.pdf"
+          probe="$(cat PerfAudit/out/binary-probe.txt)"
+          xcrun xctrace record --template 'Time Profiler' --time-limit 45s --output PerfAudit/out/embed.trace --launch -- \
+            "$probe" --mode profile --pdf "$pdf" --run xctrace --qos utility --output PerfAudit/out/profile-xctrace.tsv \
+            || echo "xctrace record failed"
+          if [[ -f PerfAudit/out/embed.trace ]]; then
+            xcrun xctrace export --input PerfAudit/out/embed.trace --toc > PerfAudit/out/trace-toc.xml || echo "xctrace toc failed"
+          fi
+
+      - name: Unified log
+        if: always()
+        continue-on-error: true
+        run: |
+          log show --last 50m --info --style compact --predicate 'subsystem == "dev.cauchy.embed-profile"' > PerfAudit/out/unified-log.txt || true
+          wc -l PerfAudit/out/unified-log.txt || true
+
+      - name: Summarize
+        if: always()
+        run: python3 PerfAudit/summarize.py PerfAudit/out | tee PerfAudit/out/summary.md
+
+      - name: Upload harness logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: embed-profile-logs
+          path: |
+            PerfAudit/out/*.tsv
+            PerfAudit/out/*.time
+            PerfAudit/out/*.txt
+            PerfAudit/out/*.xml
+            PerfAudit/out/*.md
+          if-no-files-found: warn

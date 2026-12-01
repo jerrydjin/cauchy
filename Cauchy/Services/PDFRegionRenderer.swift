@@ -92,6 +92,21 @@ enum PDFRegionRenderer {
     }
 
     static func renderPageThumbnail(page: PDFPage, maxWidth: CGFloat) -> NSImage? {
+        guard let rendered = thumbnailCGImage(page: page, maxWidth: maxWidth) else { return nil }
+        return NSImage(cgImage: rendered.image, size: rendered.pointSize)
+    }
+
+    /// The same pixels as `renderPageThumbnail`, copied so a background render
+    /// can be turned into an `NSImage` on the main thread.
+    static func pageThumbnailBitmap(page: PDFPage, maxWidth: CGFloat) -> PageThumbnailBitmap? {
+        guard let rendered = thumbnailCGImage(page: page, maxWidth: maxWidth) else { return nil }
+        return PageThumbnailBitmap(cgImage: rendered.image, pointSize: rendered.pointSize)
+    }
+
+    private static func thumbnailCGImage(
+        page: PDFPage,
+        maxWidth: CGFloat
+    ) -> (image: CGImage, pointSize: NSSize)? {
         let pageBounds = page.bounds(for: .mediaBox)
         guard pageBounds.width > 0, pageBounds.height > 0, maxWidth > 0 else { return nil }
 
@@ -117,7 +132,53 @@ enum PDFRegionRenderer {
 
         guard let cgImage = context.makeImage() else { return nil }
         let size = NSSize(width: pageBounds.width, height: pageBounds.height)
-        return NSImage(cgImage: cgImage, size: size)
+        return (cgImage, size)
+    }
+}
+
+/// Premultiplied RGBA copy of a thumbnail. Safe to pass off the main thread;
+/// `nsImage()` is what the sidebar applies.
+struct PageThumbnailBitmap: Sendable, Equatable {
+    var width: Int
+    var height: Int
+    var bytesPerRow: Int
+    var bitsPerComponent: Int
+    var bitsPerPixel: Int
+    var bitmapInfo: UInt32
+    var rgba: Data
+    var pointWidth: Double
+    var pointHeight: Double
+
+    init?(cgImage: CGImage, pointSize: NSSize) {
+        guard let provider = cgImage.dataProvider, let data = provider.data else { return nil }
+        width = cgImage.width
+        height = cgImage.height
+        bytesPerRow = cgImage.bytesPerRow
+        bitsPerComponent = cgImage.bitsPerComponent
+        bitsPerPixel = cgImage.bitsPerPixel
+        bitmapInfo = cgImage.bitmapInfo.union(CGBitmapInfo(rawValue: cgImage.alphaInfo.rawValue)).rawValue
+        rgba = Data(data as Data)
+        pointWidth = Double(pointSize.width)
+        pointHeight = Double(pointSize.height)
+        guard width > 0, height > 0, bytesPerRow > 0, !rgba.isEmpty else { return nil }
+    }
+
+    func nsImage() -> NSImage? {
+        guard let provider = CGDataProvider(data: rgba as CFData) else { return nil }
+        guard let image = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: bitsPerComponent,
+            bitsPerPixel: bitsPerPixel,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ) else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: pointWidth, height: pointHeight))
     }
 }
 

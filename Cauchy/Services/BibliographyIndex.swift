@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 /// A citation of another paper. The named result, when there is one, lives in
 /// that paper and must not open a statement in this one.
@@ -50,6 +51,27 @@ enum BibliographyIndex {
         var entries = bracketEntries(in: body)
         entries.append(contentsOf: authorYearEntries(in: body))
         return entries
+    }
+
+    /// The page walk `PDFCanvasView` used to run on the main thread, then the
+    /// same parser. Empty pages are skipped. Pages are joined with a newline.
+    static func entries(in document: PDFDocument) -> [BibliographyEntry] {
+        entries(in: document, stopOnCancel: false) ?? []
+    }
+
+    /// Nil when `stopOnCancel` is set and this task is cancelled between pages.
+    static func entries(in document: PDFDocument, stopOnCancel: Bool) -> [BibliographyEntry]? {
+        if stopOnCancel, Task.isCancelled { return nil }
+        var pages: [String] = []
+        pages.reserveCapacity(document.pageCount)
+        for index in 0..<document.pageCount {
+            if stopOnCancel, Task.isCancelled { return nil }
+            if let text = document.page(at: index)?.string, !text.isEmpty {
+                pages.append(text)
+            }
+        }
+        if stopOnCancel, Task.isCancelled { return nil }
+        return entries(in: pages.joined(separator: "\n"))
     }
 
     private static func matching(

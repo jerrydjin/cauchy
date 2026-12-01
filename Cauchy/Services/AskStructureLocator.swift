@@ -211,19 +211,34 @@ enum AskStructureLocator {
 
     // MARK: - Outline and page text
 
-    @MainActor
     static func structure(from document: PDFDocument) -> AskDocumentStructure {
-        AskDocumentStructure(
-            outline: outlineNodes(document.outlineRoot, document: document),
-            pages: (0..<document.pageCount).compactMap { index in
-                guard let page = document.page(at: index) else { return nil }
-                return pageSnapshot(for: page, pageIndex: index)
-            },
+        structure(from: document, stopOnCancel: false)
+            ?? AskDocumentStructure(outline: [], pages: [], pageCount: document.pageCount)
+    }
+
+    /// Nil when `stopOnCancel` is set and this task is cancelled between pages.
+    /// A cancelled walk is never a partial outline.
+    static func structure(from document: PDFDocument, stopOnCancel: Bool) -> AskDocumentStructure? {
+        if stopOnCancel, Task.isCancelled { return nil }
+        let outline = outlineNodes(document.outlineRoot, document: document)
+        if stopOnCancel, Task.isCancelled { return nil }
+        var pages: [AskPageSnapshot] = []
+        pages.reserveCapacity(document.pageCount)
+        for index in 0..<document.pageCount {
+            if stopOnCancel, Task.isCancelled { return nil }
+            guard let page = document.page(at: index) else { continue }
+            if let snapshot = pageSnapshot(for: page, pageIndex: index) {
+                pages.append(snapshot)
+            }
+        }
+        if stopOnCancel, Task.isCancelled { return nil }
+        return AskDocumentStructure(
+            outline: outline,
+            pages: pages,
             pageCount: document.pageCount
         )
     }
 
-    @MainActor
     static func outlineHeadings(in document: PDFDocument) -> [AskHeading] {
         headings(in: outlineNodes(document.outlineRoot, document: document))
     }
@@ -917,7 +932,6 @@ enum AskStructureLocator {
         return String(text.prefix(max(0, budget)))
     }
 
-    @MainActor
     private static func outlineNodes(_ outline: PDFOutline?, document: PDFDocument) -> [AskOutlineNode] {
         guard let outline else { return [] }
         return (0..<outline.numberOfChildren).compactMap { index in
@@ -930,7 +944,6 @@ enum AskStructureLocator {
         }
     }
 
-    @MainActor
     private static func pageIndex(of outline: PDFOutline, in document: PDFDocument) -> Int {
         let destination = outline.destination ?? (outline.action as? PDFActionGoTo)?.destination
         guard let page = destination?.page else { return -1 }

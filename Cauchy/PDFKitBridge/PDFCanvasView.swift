@@ -188,7 +188,7 @@ final class PDFCanvasView: NSView {
         pendingHoverDetection = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            self?.detectReference(at: pointInPDF)
+            await self?.detectReference(at: pointInPDF)
         }
     }
 
@@ -197,7 +197,7 @@ final class PDFCanvasView: NSView {
         clearReferenceHoverState()
     }
 
-    private func detectReference(at pointInPDF: CGPoint) {
+    private func detectReference(at pointInPDF: CGPoint) async {
         guard referenceIndexReady,
               let page = pdfView.page(for: pointInPDF, nearest: true) else {
             clearReferenceHoverState()
@@ -213,7 +213,7 @@ final class PDFCanvasView: NSView {
             // The result named in the citation belongs to the other paper.
             // Show its bibliography entry, or nothing when that entry is missing.
             // Clicking still does nothing: opening the cited paper is later.
-            if let hover = BibliographyIndex.hoverText(for: citation, in: bibliography()) {
+            if let hover = BibliographyIndex.hoverText(for: citation, in: await bibliography()) {
                 lastHoveredReference = nil
                 showCitationHover(hover)
                 showReferenceCursor()
@@ -289,23 +289,32 @@ final class PDFCanvasView: NSView {
         citationPopoverText = nil
     }
 
-    private func bibliography() -> [BibliographyEntry] {
+    private func bibliography() async -> [BibliographyEntry] {
         guard let document = pdfView.document else {
             bibliographyDocument = nil
             bibliographyEntries = []
             return []
         }
-        if bibliographyDocument !== document {
-            bibliographyDocument = document
-            var pages: [String] = []
-            pages.reserveCapacity(document.pageCount)
-            for index in 0..<document.pageCount {
-                if let text = document.page(at: index)?.string, !text.isEmpty {
-                    pages.append(text)
-                }
-            }
-            bibliographyEntries = BibliographyIndex.entries(in: pages.joined(separator: "\n"))
+        if bibliographyDocument === document {
+            return bibliographyEntries
         }
+        let identity = ObjectIdentifier(document)
+        let loaded: [BibliographyEntry]?
+        if let url = document.documentURL {
+            loaded = await DocumentTextPreparation.shared.bibliographyEntries(for: url)
+        } else {
+            let data = document.dataRepresentation() ?? Data()
+            loaded = await Task.detached { () -> [BibliographyEntry]? in
+                guard let copy = PDFDocument(data: data) else { return nil }
+                return BibliographyIndex.entries(in: copy)
+            }.value
+        }
+        guard !Task.isCancelled, pdfView.document.map(ObjectIdentifier.init) == identity else {
+            return []
+        }
+        guard let loaded else { return [] }
+        bibliographyDocument = pdfView.document
+        bibliographyEntries = loaded
         return bibliographyEntries
     }
 

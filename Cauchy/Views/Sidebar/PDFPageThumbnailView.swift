@@ -52,12 +52,33 @@ struct PDFPageThumbnailView: View {
         .accessibilityAddTraits(isCurrentPage ? [.isButton, .isSelected] : .isButton)
         .task(id: pageNumber) {
             let renderWidth = maxWidth * 2
-            if let cached = thumbnailCache.image(pageIndex: pageNumber - 1, width: renderWidth) {
+            let pageIndex = pageNumber - 1
+            if let cached = thumbnailCache.image(pageIndex: pageIndex, width: renderWidth) {
                 thumbnail = cached
-            } else if let rendered = PDFRegionRenderer.renderPageThumbnail(page: page, maxWidth: renderWidth) {
-                thumbnailCache.store(rendered, pageIndex: pageNumber - 1, width: renderWidth)
-                thumbnail = rendered
+                return
             }
+            let documentIdentity = page.document.map(ObjectIdentifier.init)
+            let bitmap: PageThumbnailBitmap?
+            if let url = page.document?.documentURL {
+                bitmap = await SidebarThumbnailRenderer.shared.bitmap(
+                    documentURL: url,
+                    pageIndex: pageIndex,
+                    maxWidth: renderWidth
+                )
+            } else if let data = page.dataRepresentation {
+                bitmap = await Task.detached {
+                    guard let copy = PDFDocument(data: data),
+                          let copyPage = copy.page(at: 0) else { return nil }
+                    return PDFRegionRenderer.pageThumbnailBitmap(page: copyPage, maxWidth: renderWidth)
+                }.value
+            } else {
+                bitmap = nil
+            }
+            guard !Task.isCancelled,
+                  page.document.map(ObjectIdentifier.init) == documentIdentity,
+                  let image = bitmap?.nsImage() else { return }
+            thumbnailCache.store(image, pageIndex: pageIndex, width: renderWidth)
+            thumbnail = image
         }
     }
 }

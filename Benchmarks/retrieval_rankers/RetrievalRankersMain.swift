@@ -68,7 +68,7 @@ struct Question: Decodable {
     var goldSpan: String
 
     enum CodingKeys: String, CodingKey {
-        case id, paper, cohort, title, type, question
+        case id, paper, cohort, type, question
         case goldPages = "gold_pages"
         case goldSpan = "gold_span"
     }

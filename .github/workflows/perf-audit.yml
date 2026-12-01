@@ -58,44 +58,47 @@ jobs:
           done
           test "$ok" = 1
 
-      - name: Open then ask, eager and deferred
+      - name: Open then ask
         run: |
           set -euo pipefail
           bin="$(cat PerfAudit/out/binary-path.txt)"
           pdf="PerfAudit/papers/2609.00233.pdf"
           digest="PerfAudit/out/passages.sha256"
           rm -f "$digest"
-          run_one() {
-            local schedule="$1"
-            local n="$2"
-            local home="${RUNNER_TEMP}/cauchy-open-ask-${schedule}-${n}"
-            local cache="${RUNNER_TEMP}/cauchy-lexical-cache-${schedule}-${n}"
-            rm -rf "$home" "$cache"
-            mkdir -p "$home" "$cache"
-            echo "OPEN_ASK ${schedule} ${n}"
-            HOME="$home" CAUCHY_LEXICAL_CACHE_DIR="$cache" \
-              "$bin" --mode open-ask --schedule "$schedule" --pdf "$pdf" \
-              --passages "$digest" \
-              --output "PerfAudit/out/open-ask-${schedule}-${n}.tsv"
-          }
           for n in 1 2 3; do
-            run_one eager "$n"
-          done
-          for n in 1 2 3; do
-            run_one deferred "$n"
-          done
-          # Fresh process per deferred cache. This is a later open's first ask:
-          # the index comes from disk, and the structure walk is cold again.
-          for n in 1 2 3; do
-            home="${RUNNER_TEMP}/cauchy-open-ask-reopen-${n}"
-            cache="${RUNNER_TEMP}/cauchy-lexical-cache-deferred-${n}"
+            home="${RUNNER_TEMP}/cauchy-open-ask-idle-${n}"
             rm -rf "$home"
             mkdir -p "$home"
-            echo "OPEN_ASK reopen ${n}"
+            echo "OPEN_ASK idle ${n}"
+            HOME="$home" \
+              "$bin" --mode open-ask --idle-only --pdf "$pdf" \
+              --output "PerfAudit/out/open-ask-idle-${n}.tsv"
+          done
+          for delay in 0 5 10; do
+            for n in 1 2 3; do
+              home="${RUNNER_TEMP}/cauchy-open-ask-d${delay}-${n}"
+              cache="${RUNNER_TEMP}/cauchy-lexical-cache-d${delay}-${n}"
+              rm -rf "$home" "$cache"
+              mkdir -p "$home" "$cache"
+              echo "OPEN_ASK delay ${delay} ${n}"
+              HOME="$home" CAUCHY_LEXICAL_CACHE_DIR="$cache" \
+                "$bin" --mode open-ask --intent-delay-s "$delay" --cache-expect miss \
+                --pdf "$pdf" --passages "$digest" \
+                --output "PerfAudit/out/open-ask-d${delay}-${n}.tsv"
+            done
+          done
+          # Fresh process, cache left by the matching 0s run. The first ask
+          # loads the index; it does not embed again.
+          for n in 1 2 3; do
+            home="${RUNNER_TEMP}/cauchy-open-ask-disk-${n}"
+            cache="${RUNNER_TEMP}/cauchy-lexical-cache-d0-${n}"
+            rm -rf "$home"
+            mkdir -p "$home"
+            echo "OPEN_ASK disk ${n}"
             HOME="$home" CAUCHY_LEXICAL_CACHE_DIR="$cache" \
-              "$bin" --mode open-ask --schedule deferred --pdf "$pdf" \
-              --passages "$digest" \
-              --output "PerfAudit/out/open-ask-reopen-${n}.tsv"
+              "$bin" --mode open-ask --intent-delay-s 0 --cache-expect hit \
+              --pdf "$pdf" --passages "$digest" \
+              --output "PerfAudit/out/open-ask-disk-${n}.tsv"
           done
 
       - name: Median
@@ -112,12 +115,12 @@ jobs:
                       except ValueError:
                           pass
               return values
-          keys = ["idle_cpu_s", "first_ask_ms", "first_ask_index_wait_ms", "second_ask_ms", "second_ask_index_wait_ms", "warm_cache_ask_ms", "warm_cache_index_wait_ms", "index_ready_after_idle", "indexed_chunks", "cache_hits", "cache_misses"]
+          keys = ["idle_cpu_s", "first_ask_ms", "first_ask_index_wait_ms", "second_ask_ms", "second_ask_index_wait_ms", "intent_delay_s", "warm_cache_ask_ms", "indexed_chunks", "cache_hits", "cache_misses"]
           def median(xs):
               xs = sorted(xs)
               return xs[len(xs) // 2]
           lines = ["schedule\tmetric\tmedian\truns"]
-          for schedule in ("eager", "deferred", "reopen"):
+          for schedule in ("idle", "d0", "d5", "d10", "disk"):
               rows = [metrics(f"PerfAudit/out/open-ask-{schedule}-{n}.tsv") for n in (1, 2, 3)]
               for key in keys:
                   values = [row[key] for row in rows if key in row]

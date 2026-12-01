@@ -29,6 +29,9 @@ final class PerfAudit {
     private let papersDir: URL
     private let mode: String
     private let schedule: String
+    private let idleOnly: Bool
+    private let intentDelaySeconds: Double
+    private let cacheExpect: String
     private let passagesURL: URL?
     private let singlePDF: URL?
     private var log: FileHandle?
@@ -39,7 +42,10 @@ final class PerfAudit {
         var papers: String?
         var mode = "full"
         var pdf: String?
-        var schedule = "deferred"
+        var schedule = "intent"
+        var idleOnly = false
+        var intentDelay = 0.0
+        var cacheExpect = "miss"
         var passages: String?
         let args = CommandLine.arguments
         var index = 1
@@ -55,7 +61,10 @@ final class PerfAudit {
             case "--papers": papers = take()
             case "--mode": mode = take() ?? "full"
             case "--pdf": pdf = take()
-            case "--schedule": schedule = take() ?? "deferred"
+            case "--schedule": schedule = take() ?? "intent"
+            case "--idle-only": idleOnly = true
+            case "--intent-delay-s": intentDelay = Double(take() ?? "0") ?? 0
+            case "--cache-expect": cacheExpect = take() ?? "miss"
             case "--passages": passages = take()
             default: break
             }
@@ -63,6 +72,9 @@ final class PerfAudit {
         }
         self.mode = mode
         self.schedule = schedule
+        self.idleOnly = idleOnly
+        self.intentDelaySeconds = intentDelay
+        self.cacheExpect = cacheExpect
         self.passagesURL = passages.map { URL(fileURLWithPath: $0) }
         self.singlePDF = pdf.map { URL(fileURLWithPath: $0) }
         let out = URL(fileURLWithPath: output ?? "/tmp/cauchy-perf-audit.tsv")
@@ -940,16 +952,10 @@ final class PerfAudit {
 
     // MARK: - Open then ask
 
-    /// CPU in the first 60s after the document is open, then the time until
-    /// ask retrieval returns. `eager` is main's schedule: start
-    /// `LexicalDocumentIndex.build` at utility priority on open and do not
-    /// wait for it. `deferred` is the product schedule: build on the first
-    /// ask, through `LexicalIndexGate`, and cache per document.
+    /// `--idle-only` is the no-ask window: the document is open and nothing
+    /// notes an ask intent. Otherwise an intent is noted, then the first ask
+    /// fires after `--intent-delay-s`. The ask awaits the shared build.
     private func measureOpenAsk(_ url: URL) async -> Int32 {
-        guard schedule == "eager" || schedule == "deferred" else {
-            emitRaw("PERF_ERROR\tschedule\t\(schedule)")
-            return 2
-        }
         guard let document = PDFDocument(url: url), document.pageCount > 0 else {
             emitRaw("PERF_ERROR\topen-ask\tunreadable \(url.path)")
             return 2
@@ -958,33 +964,35 @@ final class PerfAudit {
         let selectedClip = String((document.page(at: pageIndex)?.string ?? "").prefix(500))
         perfCount("pdf_pages.\(label(url))", document.pageCount, "pages")
         emitRaw("PERF_NOTE\tschedule\t\(schedule)")
+        perf("intent_delay_s", intentDelaySeconds, "s", idleOnly ? "no intent" : "ask fires this long after the intent")
 
-        let finished = FinishedIndex()
-        let eagerTask: Task<LexicalDocumentIndex?, Never>?
-        let cpu0 = cpuTime()
-        let wall0 = CFAbsoluteTimeGetCurrent()
-        if schedule == "eager" {
-            eagerTask = Task.detached(priority: .utility) {
-                let index = LexicalDocumentIndex.build(documentURL: url)
-                finished.finish(index)
-                return index
+        if idleOnly {
+            let cpu0 = cpuTime()
+            let wall0 = CFAbsoluteTimeGetCurrent()
+            while CFAbsoluteTimeGetCurrent() - wall0 < 60 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
             }
-        } else {
-            eagerTask = nil
+            let idleCPU = cpuTime() - cpu0
+            let idleWall = CFAbsoluteTimeGetCurrent() - wall0
+            perf("idle_cpu_s", idleCPU, "cpu_s", "wall \(String(format: "%.3f", idleWall)) s after open, no ask, no intent")
+            let counters = LexicalIndexCache.counters()
+            perfCount("cache_hits", counters.hits, "loads")
+            perfCount("cache_misses", counters.misses, "builds")
+            if counters.hits != 0 || counters.misses != 0 {
+                emitRaw("PERF_ERROR\tidle\tcache activity with no intent hits=\(counters.hits) misses=\(counters.misses)")
+                return 4
+            }
+            return 0
         }
-        while CFAbsoluteTimeGetCurrent() - wall0 < 60 {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        let idleCPU = cpuTime() - cpu0
-        let idleWall = CFAbsoluteTimeGetCurrent() - wall0
-        perf("idle_cpu_s", idleCPU, "cpu_s", "wall \(String(format: "%.3f", idleWall)) s after open, no ask, schedule \(schedule)")
-
-        let ready = finished.snapshot()
-        perf("index_ready_after_idle", ready.done ? 1 : 0, "bool", schedule == "eager" ? "utility build finished inside the 60s window" : "deferred build has not started")
 
         let firstQuestion = "How is continuity defined for the main construction?"
         let secondQuestion = "Where does the compactness argument appear?"
-        let gate = schedule == "deferred" ? LexicalIndexGate.production() : nil
+        let gate = LexicalIndexGate.production()
+        gate.noteAskIntent(for: url)
+        if intentDelaySeconds > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(intentDelaySeconds * 1_000_000_000))
+        }
+        let ready = (done: false, index: nil as LexicalDocumentIndex?)
 
         let first = await timedAsk(
             question: firstQuestion,
@@ -1003,14 +1011,13 @@ final class PerfAudit {
         )
         perf("first_ask_index_wait_ms", first.indexWaitMilliseconds, "ms", "time inside the ask spent waiting for the hybrid index")
 
-        let secondReady = finished.snapshot()
         let second = await timedAsk(
             question: secondQuestion,
             url: url,
             document: document,
             selectedClip: selectedClip,
             pageIndex: pageIndex,
-            eager: secondReady.done ? secondReady : ready,
+            eager: ready,
             gate: gate
         )
         perf(
@@ -1021,15 +1028,9 @@ final class PerfAudit {
         )
         perf("second_ask_index_wait_ms", second.indexWaitMilliseconds, "ms", "second ask index wait")
 
-        let built: LexicalDocumentIndex?
-        if schedule == "eager" {
-            built = ready.done ? ready.index : await eagerTask?.value
-        } else {
-            built = first.index as? LexicalDocumentIndex ?? second.index as? LexicalDocumentIndex
-        }
+        let built = first.index as? LexicalDocumentIndex ?? second.index as? LexicalDocumentIndex
         guard let built, built.storesEmbeddings else {
             emitRaw("PERF_ERROR\tembeddings\tindex has no chunk embeddings; this runner cannot measure the open-time burn")
-            eagerTask?.cancel()
             return 3
         }
         perfCount("indexed_chunks", built.indexedChunkCount, "chunks")
@@ -1038,11 +1039,10 @@ final class PerfAudit {
         let digest = passageDigest(built, selectedClip: selectedClip, pageIndex: pageIndex)
         perf("passage_digest", 0, "sha256", digest)
         if let code = comparePassageDigest(digest) {
-            eagerTask?.cancel()
             return code
         }
 
-        if schedule == "deferred" {
+        do {
             let reloaded = LexicalIndexCache.load(documentURL: url)
             let reloadedDigest = reloaded.map {
                 passageDigest($0, selectedClip: selectedClip, pageIndex: pageIndex)
@@ -1066,19 +1066,16 @@ final class PerfAudit {
             let counters = LexicalIndexCache.counters()
             perfCount("cache_hits", counters.hits, "loads")
             perfCount("cache_misses", counters.misses, "builds")
-            // A cold process builds once and then loads the cache. A later
-            // process finds the cache and does not build. More than one build
-            // means two asks did not share the task.
-            if counters.misses > 1 || counters.hits < 1 {
-                emitRaw("PERF_ERROR\tcache\thits=\(counters.hits) misses=\(counters.misses)")
+            let missesOK = cacheExpect == "hit" ? counters.misses == 0 : counters.misses == 1
+            if !missesOK || counters.hits < 1 {
+                emitRaw("PERF_ERROR\tcache\texpect=\(cacheExpect) hits=\(counters.hits) misses=\(counters.misses)")
                 return 4
             }
         }
-        eagerTask?.cancel()
         return 0
     }
 
-    /// Nil when the digest matches the shared file, or this eager run created it.
+    /// Nil when the digest matches the shared file, or this run created it.
     private func comparePassageDigest(_ digest: String) -> Int32? {
         guard let passagesURL else { return nil }
         let existing = try? String(contentsOf: passagesURL, encoding: .utf8)
@@ -1089,10 +1086,6 @@ final class PerfAudit {
             }
             emitRaw("PERF_NOTE\tpassages\tdigest matches")
             return nil
-        }
-        guard schedule == "eager" else {
-            emitRaw("PERF_ERROR\tpassages\tmissing eager digest to compare")
-            return 4
         }
         do {
             try digest.write(to: passagesURL, atomically: true, encoding: .utf8)
@@ -1361,25 +1354,6 @@ final class PerfAudit {
         emitRaw("PERF_AUDIT_END")
         try? log?.synchronize()
         try? log?.close()
-    }
-}
-
-private final class FinishedIndex: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
-    private var index: LexicalDocumentIndex?
-
-    func finish(_ index: LexicalDocumentIndex?) {
-        lock.lock()
-        self.done = true
-        self.index = index
-        lock.unlock()
-    }
-
-    func snapshot() -> (done: Bool, index: LexicalDocumentIndex?) {
-        lock.lock()
-        defer { lock.unlock() }
-        return (done, index)
     }
 }
 

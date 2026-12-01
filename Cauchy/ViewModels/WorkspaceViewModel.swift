@@ -405,6 +405,9 @@ final class WorkspaceViewModel: Equatable {
                 documentTitle: documentTitle,
                 existingHighlights: highlightStore.highlights
             )
+            // Equation text arrives through the same PDF selection. An empty
+            // selection is not askable and does not reach here.
+            noteLexicalAskIntent()
             if let match = highlightStore.findMatchingHighlight(for: context) {
                 selectHighlight(match)
             } else {
@@ -418,6 +421,7 @@ final class WorkspaceViewModel: Equatable {
                 existingHighlights: highlightStore.highlights
             )
             clearPinnedPassage()
+            cancelLexicalAskIntent()
         }
     }
 
@@ -471,6 +475,7 @@ final class WorkspaceViewModel: Equatable {
     func showHighlightList() {
         contextEngine.showList()
         highlightStore.selectedHighlightID = nil
+        cancelLexicalAskIntent()
         syncHighlightAnnotations()
     }
 
@@ -631,6 +636,7 @@ final class WorkspaceViewModel: Equatable {
             explicit: true
         )
         contextEngine.showDetail(highlight.id)
+        noteLexicalAskIntent()
         // The live thread already holds the streaming text. Rebuilding it
         // from the saved highlight would wipe the partial and the session
         // that is still producing it, so the answer only appeared at the end.
@@ -1410,9 +1416,18 @@ final class WorkspaceViewModel: Equatable {
     }
 
     /// Points passage retrieval at `url`, or drops it when `url` is nil.
-    /// Does not embed. The first ask builds the index; closing or switching
-    /// documents cancels an in-flight build so it cannot publish onto the next
-    /// file.
+    /// Does not embed. A settled selection or an open composer starts the
+    /// build; the first ask waits for it. Closing or switching documents
+    /// cancels an in-flight build so it cannot publish onto the next file.
+    private func noteLexicalAskIntent() {
+        guard let url = lexicalDocumentURL else { return }
+        lexicalGate.noteAskIntent(for: url)
+    }
+
+    private func cancelLexicalAskIntent() {
+        lexicalGate.cancelPendingIntent()
+    }
+
     private func resetLexicalIndex(for url: URL?) {
         lexicalGeneration = UUID()
         lexicalGate.cancelAndReset()

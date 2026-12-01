@@ -28,8 +28,8 @@ final class SelectionThreadViewModel {
         loadedAssistant = made
         return made
     }
-    /// Hybrid passage index for the open document. Nil until the first ask
-    /// builds it or loads the per-document cache. Asks wait on
+    /// Hybrid passage index for the open document. Nil until an ask intent
+    /// has built it, or the ask itself has. Asks wait on
     /// `documentIndexProvider` so retrieval sees a finished fused ranking.
     var documentIndex: (any DocumentIndexProtocol)?
     var documentIndexProvider: (@MainActor () async -> (any DocumentIndexProtocol)?)?

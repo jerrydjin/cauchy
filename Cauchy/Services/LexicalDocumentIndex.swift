@@ -11,7 +11,7 @@ struct LexicalChunkSeed: Sendable {
 
 /// Immutable hybrid index over paragraph-sized chunks of the document: BM25
 /// always, fused with on-device sentence embeddings when the embedding model
-/// is available. The first ask builds it (or loads the per-document cache).
+/// is available. An ask intent builds it (or loads the per-document cache).
 /// Opening a document does not. Powers ask-time retrieval so the assistant can
 /// see relevant passages from pages other than the selection.
 struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {

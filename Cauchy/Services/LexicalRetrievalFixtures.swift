@@ -74,6 +74,7 @@ enum LexicalRetrievalFixtures {
         )
         failures.append(contentsOf: cacheFailures(index))
         failures.append(contentsOf: await gateFailures(index))
+        failures.append(contentsOf: await intentFailures(index))
         return failures
     }
 
@@ -217,6 +218,83 @@ enum LexicalRetrievalFixtures {
         }
         if passageText(rebuilt) != passageText(index) {
             failures.append("ask after cancel did not retrieve the fixture passages")
+        }
+        return failures
+    }
+
+    /// An ask intent starts one build after the debounce. A second intent
+    /// shares it. Closing before the debounce, or while the build is running,
+    /// does not install that build.
+    private static func intentFailures(_ index: LexicalDocumentIndex) async -> [String] {
+        var failures: [String] = []
+        let url = URL(fileURLWithPath: "/tmp/cauchy-lexical-intent.pdf")
+        let release = Flag()
+        let calls = Tally()
+        let gate = LexicalIndexGate(intentDebounce: .milliseconds(30)) { _ in
+            calls.increment()
+            while !release.isSet {
+                if Task.isCancelled { return nil }
+                try? await Task.sleep(nanoseconds: 1_000_000)
+            }
+            return index
+        }
+        gate.noteAskIntent(for: url)
+        gate.noteAskIntent(for: url)
+        let started = await waitUntil { calls.current == 1 }
+        if !started {
+            failures.append("ask intent did not start a build")
+            release.set()
+            return failures
+        }
+        gate.noteAskIntent(for: url)
+        let waited = Task { await gate.index(for: url) }
+        try? await Task.sleep(nanoseconds: 40_000_000)
+        if calls.current != 1 {
+            failures.append("repeated ask intent started \(calls.current) builds")
+        }
+        release.set()
+        let built = await waited.value
+        if passageText(built) != passageText(index) {
+            failures.append("ask after intent did not retrieve the fixture passages")
+        }
+
+        let strayCalls = Tally()
+        let stray = LexicalIndexGate(intentDebounce: .milliseconds(80)) { _ in
+            strayCalls.increment()
+            return index
+        }
+        stray.noteAskIntent(for: url)
+        stray.cancelAndReset()
+        try? await Task.sleep(nanoseconds: 120_000_000)
+        if strayCalls.current != 0 {
+            failures.append("close during the intent debounce started a build")
+        }
+
+        let cancelCalls = Tally()
+        let cancelling = LexicalIndexGate(intentDebounce: .milliseconds(20)) { _ in
+            let call = cancelCalls.increment()
+            if call == 1 {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_000_000)
+                }
+                return index
+            }
+            return index
+        }
+        cancelling.noteAskIntent(for: url)
+        let began = await waitUntil { cancelCalls.current == 1 }
+        if !began {
+            failures.append("intent build did not start before close")
+            cancelling.cancelAndReset()
+            return failures
+        }
+        cancelling.cancelAndReset()
+        let ask = await cancelling.index(for: url)
+        if cancelCalls.current != 2 {
+            failures.append("ask after closing an intent build reused it (\(cancelCalls.current) calls)")
+        }
+        if passageText(ask) != passageText(index) {
+            failures.append("ask after closing an intent build missed the fixture passages")
         }
         return failures
     }

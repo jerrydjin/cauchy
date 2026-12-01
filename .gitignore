@@ -35,3 +35,5 @@ Benchmarks/arxiv_scorecard/cache/
 Benchmarks/retrieval_check/papers/
 Benchmarks/retrieval_check/.build-stage/
 Benchmarks/retrieval_check/out/
+Benchmarks/retrieval_rankers/.build-stage/
+Benchmarks/retrieval_rankers/out/

@@ -1,6 +1,15 @@
 import Foundation
 import PDFKit
 
+/// Ranked chunk lists behind `LexicalDocumentIndex.passageRecords`. Page
+/// numbers are 1-based, matching the "[p. N]" labels on passages.
+struct MeasuredRankings: Sendable {
+    var lexicalChunkIndices: [Int]
+    var semanticChunkIndices: [Int]
+    var cosineByChunk: [Double?]
+    var pageByChunk: [Int]
+}
+
 /// Immutable hybrid index over paragraph-sized chunks of the document, built
 /// once per document off the main thread: BM25 always, fused with on-device
 /// sentence embeddings when the embedding model is available. Powers ask-time
@@ -27,10 +36,23 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
     private static let b = 0.75
     /// Reciprocal Rank Fusion constant (standard choice).
     private static let rrfK = 60.0
+    /// Semantic list length inside fusion. Weak tail matches are dropped so
+    /// they cannot pile up RRF contributions.
+    private static let semanticCap = 30
+    /// Read by the retrieval-rankers harness. Production fusion still uses
+    /// these same constants.
+    static var measuredRrfK: Double { rrfK }
+    static var measuredSemanticCap: Int { semanticCap }
 
     /// Opens its own PDFDocument instance so background building never races
     /// the live PDFView (same pattern as LLMReferenceIndexBuilder).
     nonisolated static func build(documentURL: URL) -> LexicalDocumentIndex? {
+        build(documentURL: documentURL, embed: true)
+    }
+
+    /// `embed: false` builds the BM25 statistics and skips the embedding
+    /// model. The app calls `build(documentURL:)`, which still embeds.
+    nonisolated static func build(documentURL: URL, embed: Bool) -> LexicalDocumentIndex? {
         guard let document = PDFDocument(url: documentURL) else { return nil }
 
         var chunks: [Chunk] = []
@@ -73,7 +95,7 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
         // Embeddings are best-effort: no model, no semantic ranking — never
         // fail the build over it.
         var chunkEmbeddings: [[Float]?]?
-        if let model = SentenceEmbedder.makeModel() {
+        if embed, let model = SentenceEmbedder.makeModel() {
             chunkEmbeddings = chunks.map { SentenceEmbedder.vector(for: $0.text, using: model) }
         }
 
@@ -176,9 +198,45 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
         }
         return scored
             .sorted { $0.similarity > $1.similarity }
-            .prefix(30)
+            .prefix(Self.semanticCap)
             .map(\.index)
     }
+
+    /// The two lists `passageRecords` fuses, plus the cosine of every chunk.
+    /// Ranking math stays in `passageRecords`; this is a read-only copy for
+    /// the measurement harness.
+    func measuredRankings(
+        matching query: String,
+        queryVector: [Float]?,
+        excludingPage: Int?
+    ) -> MeasuredRankings {
+        let lexical = lexicalRanking(query: query, excludingPage: excludingPage)
+        var cosines = Array<Double?>(repeating: nil, count: chunks.count)
+        let semantic: [Int]
+        if let queryVector, let embeddings = chunkEmbeddings {
+            semantic = semanticRanking(queryVector: queryVector, excludingPage: excludingPage)
+            for index in chunks.indices {
+                if let excludingPage, chunks[index].pageIndex == excludingPage { continue }
+                if let embedding = embeddings[index] {
+                    cosines[index] = SentenceEmbedder.cosineSimilarity(queryVector, embedding)
+                }
+            }
+        } else {
+            semantic = []
+        }
+        return MeasuredRankings(
+            lexicalChunkIndices: lexical,
+            semanticChunkIndices: semantic,
+            cosineByChunk: cosines,
+            pageByChunk: chunks.map { $0.pageIndex + 1 }
+        )
+    }
+
+    func measuredDocumentFrequency(of term: String) -> Int {
+        documentFrequencies[term, default: 0]
+    }
+
+    var measuredChunkCount: Int { chunks.count }
 
     private func records(_ chunkIndices: [Int]) -> [DocumentPassage] {
         chunkIndices.map { index in

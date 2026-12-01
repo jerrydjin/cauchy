@@ -1,0 +1,62 @@
+name: Retrieval rankers
+
+# Measurement only. Runs when this perf-audit branch is pushed. It does not
+# build the app and it is not a product check.
+on:
+  push:
+    branches:
+      - perf-audit/retrieval-rankers
+
+jobs:
+  retrieval-rankers:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download the question-set PDFs
+        run: |
+          set -euo pipefail
+          mkdir -p Benchmarks/retrieval_check/papers
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          fixture = json.loads(Path("Benchmarks/retrieval_check/questions.json").read_text())
+          Path("/tmp/retrieval-check-ids.txt").write_text(
+              "\n".join(paper["id"] for paper in fixture["papers"]) + "\n"
+          )
+          PY
+          while read -r arxiv_id; do
+            curl -fsSL -A "cauchy-retrieval-rankers" \
+              -o "Benchmarks/retrieval_check/papers/${arxiv_id}.pdf" \
+              "https://arxiv.org/pdf/${arxiv_id}.pdf"
+          done < /tmp/retrieval-check-ids.txt
+
+      - name: Build the ranker comparison
+        run: bash Benchmarks/retrieval_rankers/build.sh
+
+      - name: Score three times and require identical results
+        env:
+          SWIFT_DETERMINISTIC_HASHING: "1"
+        run: |
+          set -euo pipefail
+          binary="$(cat Benchmarks/retrieval_rankers/out/binary.txt)"
+          for run in 1 2 3; do
+            "$binary" \
+              --questions Benchmarks/retrieval_check/questions.json \
+              --papers Benchmarks/retrieval_check/papers \
+              --output "Benchmarks/retrieval_rankers/out/run-${run}.json"
+          done
+          python3 Benchmarks/retrieval_rankers/compare_runs.py \
+            Benchmarks/retrieval_rankers/out/run-1.json \
+            Benchmarks/retrieval_rankers/out/run-2.json \
+            Benchmarks/retrieval_rankers/out/run-3.json
+
+      - name: Upload ranker reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-rankers
+          path: Benchmarks/retrieval_rankers/out/run-*.json
+          if-no-files-found: ignore

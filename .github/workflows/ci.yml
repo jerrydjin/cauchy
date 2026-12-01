@@ -99,3 +99,59 @@ jobs:
           name: reader-snapshots
           path: Snapshots/out/*.png
           if-no-files-found: error
+
+  # Passage retrieval for LexicalDocumentIndex. Three runs must return the
+  # same pages and ranks. The questions are from the dev and wide scorecard
+  # papers; the PDFs are downloaded here and are not committed.
+  retrieval-check:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download the question-set PDFs
+        run: |
+          set -euo pipefail
+          mkdir -p Benchmarks/retrieval_check/papers
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          fixture = json.loads(Path("Benchmarks/retrieval_check/questions.json").read_text())
+          Path("/tmp/retrieval-check-ids.txt").write_text(
+              "\n".join(paper["id"] for paper in fixture["papers"]) + "\n"
+          )
+          PY
+          while read -r arxiv_id; do
+            curl -fsSL -A "cauchy-retrieval-check" \
+              -o "Benchmarks/retrieval_check/papers/${arxiv_id}.pdf" \
+              "https://arxiv.org/pdf/${arxiv_id}.pdf"
+          done < /tmp/retrieval-check-ids.txt
+
+      - name: Build the retrieval check
+        run: bash Benchmarks/retrieval_check/build.sh
+
+      - name: Score three times and require identical results
+        env:
+          SWIFT_DETERMINISTIC_HASHING: "1"
+        run: |
+          set -euo pipefail
+          binary="$(cat Benchmarks/retrieval_check/out/binary.txt)"
+          for run in 1 2 3; do
+            "$binary" \
+              --questions Benchmarks/retrieval_check/questions.json \
+              --papers Benchmarks/retrieval_check/papers \
+              --output "Benchmarks/retrieval_check/out/run-${run}.json"
+          done
+          python3 Benchmarks/retrieval_check/compare_runs.py \
+            Benchmarks/retrieval_check/out/run-1.json \
+            Benchmarks/retrieval_check/out/run-2.json \
+            Benchmarks/retrieval_check/out/run-3.json
+
+      - name: Upload retrieval-check reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-check
+          path: Benchmarks/retrieval_check/out/run-*.json
+          if-no-files-found: ignore

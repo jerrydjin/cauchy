@@ -12,6 +12,7 @@ on:
       - main
       - cursor/jerry-73-named-search-2149
       - cursor/reader-fixes-combined-b890
+      - cursor/retrieval-check-d638
   workflow_dispatch:
 
 concurrency:

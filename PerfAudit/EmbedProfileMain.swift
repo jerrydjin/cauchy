@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import NaturalLanguage
 import os
+import PDFKit
 
 /// Throwaway measurements of LexicalDocumentIndex embedding cost.
 /// Nothing here is linked into the app. Every PERF line is a value this process just timed.
@@ -381,7 +382,7 @@ final class EmbedProfile {
             }
         }
         if let sentence = NLEmbedding.sentenceEmbedding(for: .english) {
-            emit("PERF_MODEL\ttag=sentence\tid=NLEmbedding.sentenceEmbedding\tdim=\(sentence.dimension)\trevision=\(sentence.revision)\tmax_seq=\tlanguages=\(sentence.language.rawValue)\tassets=1")
+            emit("PERF_MODEL\ttag=sentence\tid=NLEmbedding.sentenceEmbedding\tdim=\(sentence.dimension)\trevision=\(sentence.revision)\tmax_seq=\tlanguages=\(sentence.language?.rawValue ?? "")\tassets=1")
         } else {
             emit("PERF_MODEL\ttag=sentence\tid=NLEmbedding.sentenceEmbedding\tdim=\trevision=\tmax_seq=\tlanguages=\tassets=0")
         }

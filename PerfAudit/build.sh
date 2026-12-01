@@ -42,15 +42,18 @@ export MACOSX_DEPLOYMENT_TARGET=26.0
 build_one() {
   local path="$1"
   shift
-  xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$path" "$@" >&2
+  if ! xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$path" "$@" >&2; then
+    echo "swift build failed for $path" >&2
+    return 1
+  fi
   local bin_dir
   bin_dir="$(xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$path" "$@" --show-bin-path | tail -n 1)"
   echo "${bin_dir}/EmbedProfile"
 }
 
-stock="$(build_one "$stage/stock")"
+stock="$(build_one "$stage/stock")" || exit 1
 echo "$stock" | tee "$out/binary-stock.txt"
-probe="$(build_one "$stage/probe" -Xswiftc -DEMBED_PROFILE)"
+probe="$(build_one "$stage/probe" -Xswiftc -DEMBED_PROFILE)" || exit 1
 echo "$probe" | tee "$out/binary-probe.txt"
 echo "STOCK $stock"
 echo "PROBE $probe"

@@ -365,9 +365,9 @@ final class EmbedBuildProbe {
     private(set) var exclusive: [String: EmbedDuration] = [:]
     private(set) var detail: [String: EmbedDuration] = [:]
     private(set) var chunks: [EmbedChunkSample] = []
-    private(set) var pageCount = 0
+    var pageCount = 0
     var chunkCount = 0
-    private(set) var modelFailed = false
+    var modelFailed = false
     private(set) var modelIdentifier = ""
     private(set) var dimension = 0
     private(set) var revision = 0

@@ -37,6 +37,7 @@ jobs:
 
       - name: Measure
         run: |
+          set +e
           set -uo pipefail
           pdf="PerfAudit/papers/2609.00233.pdf"
           stock="$(cat PerfAudit/out/binary-stock.txt)"

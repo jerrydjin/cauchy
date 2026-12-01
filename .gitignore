@@ -30,4 +30,3 @@ Snapshots/out/
 __pycache__/
 *.pyc
 Benchmarks/arxiv_scorecard/cache/
-

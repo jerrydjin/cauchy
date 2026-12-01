@@ -121,6 +121,7 @@ final class LexicalIndexGate: @unchecked Sendable {
             if installed != nil || task != nil { return nil }
             return startLocked(documentURL)
         }()
+        guard let start else { return }
         guard case .wait(let task, let started) = start else { return }
         _ = adopt(await task.value, generation: started)
     }

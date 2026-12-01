@@ -71,10 +71,23 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
         let averageTokenCount = Double(chunks.reduce(0) { $0 + $1.tokenCount }) / Double(chunks.count)
 
         // Embeddings are best-effort: no model, no semantic ranking — never
-        // fail the build over it.
+        // fail the build over it. One call per page, not per chunk. BM25 still
+        // sees every chunk. Every chunk on a page stores that page's vector,
+        // which is the page text clipped to SentenceEmbedder.maxInputCharacters
+        // (and then to the model's 256-token window). Text past that window is
+        // not in the vector.
         var chunkEmbeddings: [[Float]?]?
         if let model = SentenceEmbedder.makeModel() {
-            chunkEmbeddings = chunks.map { SentenceEmbedder.vector(for: $0.text, using: model) }
+            var pageVector: [Int: [Float]?] = [:]
+            chunkEmbeddings = chunks.map { chunk in
+                if let cached = pageVector[chunk.pageIndex] {
+                    return cached
+                }
+                let pageText = document.page(at: chunk.pageIndex)?.string ?? chunk.text
+                let vector = SentenceEmbedder.vector(for: pageText, using: model)
+                pageVector.updateValue(vector, forKey: chunk.pageIndex)
+                return vector
+            }
         }
 
         return LexicalDocumentIndex(

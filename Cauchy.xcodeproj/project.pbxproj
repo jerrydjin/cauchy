@@ -84,7 +84,6 @@
 		9490838C3B039100B6CFDC7D /* ReferenceIndexCacheStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34512890F9ED82862060D62C /* ReferenceIndexCacheStore.swift */; };
 		644F3B5ACEF8FC87F547F536 /* ReferenceIndexGeneration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 540D34F78A32CB13C9DC1A22 /* ReferenceIndexGeneration.swift */; };
 		E8849E186549D0345FB49D6D /* ReferenceParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A4324DA55E513115F76124B /* ReferenceParsing.swift */; };
-		3688D2E1A256E398354C2D0A /* SentenceEmbedder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4679A266AE637316CBADE5FA /* SentenceEmbedder.swift */; };
 		76B071E2A565E113C11E3CD7 /* SidebarThumbnailRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D296FCCBA1D0AFF3FE718A51 /* SidebarThumbnailRenderer.swift */; };
 		2D56699F2389FFB43D9EC008 /* ThreadTitleGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F24B62B7A9E3B43E76396B3A /* ThreadTitleGenerator.swift */; };
 		36E6869597CF24BBE731B4DA /* CoordinateMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EB436A8161F5A7D401BA598 /* CoordinateMapper.swift */; };
@@ -245,7 +244,6 @@
 		34512890F9ED82862060D62C /* ReferenceIndexCacheStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceIndexCacheStore.swift; sourceTree = "<group>"; };
 		540D34F78A32CB13C9DC1A22 /* ReferenceIndexGeneration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceIndexGeneration.swift; sourceTree = "<group>"; };
 		1A4324DA55E513115F76124B /* ReferenceParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferenceParsing.swift; sourceTree = "<group>"; };
-		4679A266AE637316CBADE5FA /* SentenceEmbedder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentenceEmbedder.swift; sourceTree = "<group>"; };
 		D296FCCBA1D0AFF3FE718A51 /* SidebarThumbnailRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarThumbnailRenderer.swift; sourceTree = "<group>"; };
 		F24B62B7A9E3B43E76396B3A /* ThreadTitleGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadTitleGenerator.swift; sourceTree = "<group>"; };
 		7EB436A8161F5A7D401BA598 /* CoordinateMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoordinateMapper.swift; sourceTree = "<group>"; };
@@ -414,7 +412,6 @@
 			34512890F9ED82862060D62C /* ReferenceIndexCacheStore.swift */,
 			540D34F78A32CB13C9DC1A22 /* ReferenceIndexGeneration.swift */,
 			1A4324DA55E513115F76124B /* ReferenceParsing.swift */,
-			4679A266AE637316CBADE5FA /* SentenceEmbedder.swift */,
 			D296FCCBA1D0AFF3FE718A51 /* SidebarThumbnailRenderer.swift */,
 			F24B62B7A9E3B43E76396B3A /* ThreadTitleGenerator.swift */,
 		); path = Services; sourceTree = "<group>"; };
@@ -651,7 +648,6 @@
 			9490838C3B039100B6CFDC7D,
 			644F3B5ACEF8FC87F547F536,
 			E8849E186549D0345FB49D6D,
-			3688D2E1A256E398354C2D0A,
 			76B071E2A565E113C11E3CD7,
 			2D56699F2389FFB43D9EC008,
 			36E6869597CF24BBE731B4DA,

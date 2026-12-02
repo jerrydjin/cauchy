@@ -388,7 +388,7 @@ enum ReferenceIndexBenchmark {
     /// prints the passages an ask would retrieve — a headless check of the
     /// retrieval pipeline.
     /// Prints exactly what ask-time retrieval would feed the assistant for the
-    /// query: PDF source excerpts (with the route that surfaced each) and fused
+    /// query: PDF source excerpts (with the route that surfaced each) and BM25
     /// passages. Excerpts come from the on-disk reference cache only — the
     /// probe never spends model calls indexing.
     nonisolated static func runRetrievalProbe(pdfPath: String, query: String) async -> Int32 {
@@ -404,17 +404,16 @@ enum ReferenceIndexBenchmark {
             let entries = cached.asSnapshot(pageCount: 0).entries
             snapshot = DocumentReferenceIndexSnapshot(
                 entries: entries,
-                pageCount: 0,
-                bodyEmbeddings: DocumentReferenceIndexSnapshot.computeBodyEmbeddings(for: entries)
+                pageCount: 0
             )
         }
 
-        let (retrieval, candidates) = await MainActor.run { () -> (AskRetrieval, [(heading: String, similarity: Double)]) in
+        let retrieval = await MainActor.run { () -> AskRetrieval in
             let referenceIndex = DocumentReferenceIndex()
             if let snapshot {
                 referenceIndex.replace(with: snapshot)
             }
-            let retrieval = AskContextRetriever.retrieve(
+            return AskContextRetriever.retrieve(
                 question: query,
                 selectedText: "",
                 surroundingText: "",
@@ -423,9 +422,6 @@ enum ReferenceIndexBenchmark {
                 documentIndex: index,
                 passageLimit: 5
             )
-            let candidates = SentenceEmbedder.queryVector(for: query)
-                .map { referenceIndex.semanticCandidates(for: $0, limit: 5) } ?? []
-            return (retrieval, candidates)
         }
 
         print("Query: \(query)")
@@ -436,13 +432,7 @@ enum ReferenceIndexBenchmark {
         for (statement, route) in zip(retrieval.statements, retrieval.statementRoutes) {
             print("\n[\(route)] \(statement.prefix(500))")
         }
-        if !candidates.isEmpty {
-            print("\nTop semantic statement candidates (raw cosine, before gating):")
-            for candidate in candidates {
-                print(String(format: "  %.4f  %@", candidate.similarity, candidate.heading))
-            }
-        }
-        print("\nFused passages (\(retrieval.passages.count)):")
+        print("\nPassages (\(retrieval.passages.count)):")
         let sourceDocument = PDFDocument(url: url)
         for (i, record) in retrieval.passageRecords.enumerated() {
             print("\n#\(i + 1) \(record.text.prefix(400))")

@@ -2825,7 +2825,6 @@ private struct AnchoredPassageIndexStub: DocumentIndexProtocol {
 
     func passageRecords(
         matching query: String,
-        queryVector: [Float]?,
         limit: Int,
         excludingPage: Int?
     ) -> [DocumentPassage] {

@@ -1,11 +1,9 @@
 import Foundation
 import PDFKit
 
-/// Immutable hybrid index over paragraph-sized chunks of the document, built
-/// once per document off the main thread: BM25 always, fused with on-device
-/// sentence embeddings when the embedding model is available. Powers ask-time
-/// retrieval so the assistant can see relevant passages from pages other than
-/// the selection.
+/// Immutable BM25 index over paragraph-sized chunks of the document, built
+/// once per document off the main thread. Powers ask-time retrieval so the
+/// assistant can see relevant passages from pages other than the selection.
 struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
     private struct Chunk: Sendable {
         let pageIndex: Int
@@ -16,17 +14,11 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
     }
 
     private let chunks: [Chunk]
-    /// Parallel to `chunks`; nil when the embedding model was unavailable at
-    /// build time (retrieval is then lexical-only). Individual entries are nil
-    /// when a single chunk failed to embed.
-    private let chunkEmbeddings: [[Float]?]?
     private let documentFrequencies: [String: Int]
     private let averageTokenCount: Double
 
     private static let k1 = 1.5
     private static let b = 0.75
-    /// Reciprocal Rank Fusion constant (standard choice).
-    private static let rrfK = 60.0
 
     /// Opens its own PDFDocument instance so background building never races
     /// the live PDFView (same pattern as LLMReferenceIndexBuilder).
@@ -70,71 +62,24 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
         }
         let averageTokenCount = Double(chunks.reduce(0) { $0 + $1.tokenCount }) / Double(chunks.count)
 
-        // Embeddings are best-effort: no model, no semantic ranking — never
-        // fail the build over it.
-        var chunkEmbeddings: [[Float]?]?
-        if let model = SentenceEmbedder.makeModel() {
-            chunkEmbeddings = chunks.map { SentenceEmbedder.vector(for: $0.text, using: model) }
-        }
-
         return LexicalDocumentIndex(
             chunks: chunks,
-            chunkEmbeddings: chunkEmbeddings,
             documentFrequencies: documentFrequencies,
             averageTokenCount: averageTokenCount
         )
     }
 
     func passages(matching query: String, limit: Int, excludingPage: Int?) -> [String] {
-        passages(matching: query, queryVector: nil, limit: limit, excludingPage: excludingPage)
-    }
-
-    func passages(
-        matching query: String,
-        queryVector: [Float]?,
-        limit: Int,
-        excludingPage: Int?
-    ) -> [String] {
-        passageRecords(
-            matching: query,
-            queryVector: queryVector,
-            limit: limit,
-            excludingPage: excludingPage
-        ).map(\.text)
+        passageRecords(matching: query, limit: limit, excludingPage: excludingPage).map(\.text)
     }
 
     func passageRecords(
         matching query: String,
-        queryVector: [Float]?,
         limit: Int,
         excludingPage: Int?
     ) -> [DocumentPassage] {
         guard limit > 0 else { return [] }
-        let lexicalRanking = lexicalRanking(query: query, excludingPage: excludingPage)
-
-        guard let queryVector, chunkEmbeddings != nil else {
-            return records(Array(lexicalRanking.prefix(limit)))
-        }
-        let semanticRanking = semanticRanking(queryVector: queryVector, excludingPage: excludingPage)
-        guard !semanticRanking.isEmpty else {
-            return records(Array(lexicalRanking.prefix(limit)))
-        }
-
-        // Reciprocal Rank Fusion: robust to the incomparable score scales of
-        // BM25 and cosine similarity.
-        var fused: [Int: Double] = [:]
-        for (rank, chunkIndex) in lexicalRanking.enumerated() {
-            fused[chunkIndex, default: 0] += 1 / (Self.rrfK + Double(rank + 1))
-        }
-        for (rank, chunkIndex) in semanticRanking.enumerated() {
-            fused[chunkIndex, default: 0] += 1 / (Self.rrfK + Double(rank + 1))
-        }
-
-        let top = fused
-            .sorted { $0.value > $1.value }
-            .prefix(limit)
-            .map(\.key)
-        return records(top)
+        return records(Array(lexicalRanking(query: query, excludingPage: excludingPage).prefix(limit)))
     }
 
     /// Chunk indices ranked by BM25 score, best first (positive scores only).
@@ -160,24 +105,6 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
             }
         }
         return scored.sorted { $0.score > $1.score }.map(\.index)
-    }
-
-    /// Chunk indices ranked by cosine similarity, best first, capped so weak
-    /// tail matches can't pile up RRF contributions. (Contextual-embedding
-    /// similarities sit in a narrow band, so absolute floors are meaningless —
-    /// only the ranking is trustworthy.)
-    private func semanticRanking(queryVector: [Float], excludingPage: Int?) -> [Int] {
-        guard let chunkEmbeddings else { return [] }
-        var scored: [(index: Int, similarity: Double)] = []
-        for (index, embedding) in chunkEmbeddings.enumerated() {
-            guard let embedding else { continue }
-            if let excludingPage, chunks[index].pageIndex == excludingPage { continue }
-            scored.append((index, SentenceEmbedder.cosineSimilarity(queryVector, embedding)))
-        }
-        return scored
-            .sorted { $0.similarity > $1.similarity }
-            .prefix(30)
-            .map(\.index)
     }
 
     private func records(_ chunkIndices: [Int]) -> [DocumentPassage] {

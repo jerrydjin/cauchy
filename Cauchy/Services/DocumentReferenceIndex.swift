@@ -323,42 +323,41 @@ struct DocumentReferenceIndexSnapshot: Sendable {
     let entries: [ReferenceKey: IndexedReference]
     let pageCount: Int
     let mentionGraph: ReferenceMentionGraph?
-    /// Embedding of each entry's searchable text (name + PDF-source excerpt);
-    /// nil when the on-device embedding model is unavailable.
-    let bodyEmbeddings: [ReferenceKey: [Float]]?
 
     init(
         entries: [ReferenceKey: IndexedReference],
         pageCount: Int,
-        mentionGraph: ReferenceMentionGraph? = nil,
-        bodyEmbeddings: [ReferenceKey: [Float]]? = nil
+        mentionGraph: ReferenceMentionGraph? = nil
     ) {
         self.entries = entries
         self.pageCount = pageCount
         self.mentionGraph = mentionGraph
-        self.bodyEmbeddings = bodyEmbeddings
-    }
-
-    /// Computes body embeddings for a finished entry set. Called from the
-    /// background build/load path so the main-actor `replace(with:)` stays cheap.
-    nonisolated static func computeBodyEmbeddings(
-        for entries: [ReferenceKey: IndexedReference]
-    ) -> [ReferenceKey: [Float]]? {
-        guard let model = SentenceEmbedder.makeModel() else { return nil }
-        var result: [ReferenceKey: [Float]] = [:]
-        for (key, entry) in entries {
-            if let vector = SentenceEmbedder.vector(for: searchableText(for: entry), using: model) {
-                result[key] = vector
-            }
-        }
-        return result.isEmpty ? nil : result
     }
 
     nonisolated static func searchableText(for entry: IndexedReference) -> String {
         let heading = [entry.reference.kind.displayName, entry.name ?? ""]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        return heading + ". " + SentenceEmbedder.plainText(fromLaTeX: entry.groundingBody)
+        return heading + ". " + plainText(fromLaTeX: entry.groundingBody)
+    }
+
+    /// Strips LaTeX delimiters and commands so lexical matching sees the prose
+    /// and symbol names rather than markup.
+    private nonisolated static func plainText(fromLaTeX text: String) -> String {
+        var result = text
+        for token in ["$$", "$", "\\left", "\\right", "{", "}"] {
+            result = result.replacingOccurrences(of: token, with: " ")
+        }
+        result = result.replacingOccurrences(
+            of: #"\\[a-zA-Z]+"#,
+            with: " ",
+            options: .regularExpression
+        )
+        return result.replacingOccurrences(
+            of: #"\s+"#,
+            with: " ",
+            options: .regularExpression
+        ).trimmingCharacters(in: .whitespaces)
     }
 }
 
@@ -412,7 +411,6 @@ struct ReferenceIndexProvenance: Equatable, Sendable {
 @Observable
 final class DocumentReferenceIndex {
     private var entries: [ReferenceKey: IndexedReference] = [:]
-    private var bodyEmbeddings: [ReferenceKey: [Float]] = [:]
     /// Stemmed name-token sets per entry, for "definition of compactness"-style
     /// questions against v4 caches that carry printed names.
     private var termIndex: [(nameStems: Set<String>, key: ReferenceKey)] = []
@@ -468,7 +466,6 @@ final class DocumentReferenceIndex {
     func replace(with snapshot: DocumentReferenceIndexSnapshot) {
         entries = snapshot.entries
         mentionGraph = snapshot.mentionGraph
-        bodyEmbeddings = snapshot.bodyEmbeddings ?? [:]
         termIndex = snapshot.entries.compactMap { key, entry in
             guard let name = entry.name else { return nil }
             let stems = Set(LexicalDocumentIndex.tokenize(name).map(Self.stem))
@@ -491,7 +488,6 @@ final class DocumentReferenceIndex {
 
     func clear() {
         entries = [:]
-        bodyEmbeddings = [:]
         termIndex = []
         bodyStems = [:]
         stemDocumentFrequency = [:]
@@ -503,20 +499,6 @@ final class DocumentReferenceIndex {
     /// "contin", "compactness"/"compact" → "compac".
     nonisolated static func stem(_ token: String) -> String {
         token.count > 6 ? String(token.prefix(6)) : token
-    }
-
-    /// Diagnostic (probe CLI): the highest-similarity entries with their raw
-    /// cosine scores, ungated.
-    func semanticCandidates(for queryVector: [Float], limit: Int) -> [(heading: String, similarity: Double)] {
-        bodyEmbeddings
-            .map { key, vector in
-                (key: key, similarity: SentenceEmbedder.cosineSimilarity(queryVector, vector))
-            }
-            .sorted { $0.similarity > $1.similarity }
-            .prefix(limit)
-            .compactMap { scored in
-                entries[scored.key].map { ($0.promptHeading, scored.similarity) }
-            }
     }
 
     // MARK: - Ask-time statement retrieval
@@ -649,38 +631,5 @@ final class DocumentReferenceIndex {
             return kind
         }
         return nil
-    }
-
-    /// Statements whose body is semantically close to the query embedding.
-    /// Contextual-embedding similarities cluster in a narrow band (~0.85–0.91
-    /// measured), so gating is adaptive (outliers above the document's own
-    /// similarity distribution) AND lexically corroborated: an entry must share
-    /// at least one content stem with the question, which keeps off-topic
-    /// queries from surfacing whatever happens to rank highest.
-    func statements(
-        semanticallyMatching queryVector: [Float],
-        question: String,
-        limit: Int
-    ) -> [IndexedReference] {
-        guard !bodyEmbeddings.isEmpty, limit > 0 else { return [] }
-        let questionStems = contentStems(of: question)
-        let scored = bodyEmbeddings.compactMap { key, vector -> (key: ReferenceKey, similarity: Double)? in
-            guard let stems = bodyStems[key], !stems.isDisjoint(with: questionStems) else { return nil }
-            return (key: key, similarity: SentenceEmbedder.cosineSimilarity(queryVector, vector))
-        }
-        guard !scored.isEmpty else { return [] }
-
-        let similarities = scored.map(\.similarity)
-        let mean = similarities.reduce(0, +) / Double(similarities.count)
-        let variance = similarities.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(similarities.count)
-        let threshold = scored.count >= 8
-            ? max(0.8, mean + 1.5 * variance.squareRoot())
-            : 0.88
-
-        return scored
-            .filter { $0.similarity >= threshold }
-            .sorted { $0.similarity > $1.similarity }
-            .prefix(limit)
-            .compactMap { entries[$0.key] }
     }
 }

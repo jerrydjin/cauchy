@@ -2,12 +2,12 @@ import Foundation
 
 /// Everything retrieved for one ask, ready for prompt assembly. `statements`
 /// are PDF-source excerpts from the notes (injected above
-/// passages); `passages` are hybrid BM25/semantic chunks from elsewhere in the
+/// passages); `passages` are BM25 chunks from elsewhere in the
 /// document. Neither is stored in thread history or shown in the chat UI.
 struct AskRetrieval: Sendable, Equatable {
     var statements: [String]
     /// Parallel to `statements`: which route surfaced each one ("cited",
-    /// "term", "semantic"). Diagnostic only — never sent to the model.
+    /// "term", "body"). Diagnostic only — never sent to the model.
     var statementRoutes: [String]
     /// Parallel to `statements`; retained only for strict PDF-region resolution.
     var statementReferences: [IndexedReference] = []
@@ -62,8 +62,8 @@ struct AskRetrieval: Sendable, Equatable {
     }
 }
 
-/// Combines the three statement routes with hybrid passage retrieval.
-/// Priority: explicit citations → printed-name matches → semantic matches,
+/// Combines statement lookup with BM25 passage retrieval.
+/// Priority: explicit citations → printed-name matches → body term matches,
 /// deduped by reference key, capped so statements can't crowd out the
 /// question in small context windows.
 @MainActor
@@ -94,7 +94,6 @@ enum AskContextRetriever {
         }
 
         let query = question + " " + selectedText.prefix(200)
-        let queryVector = SentenceEmbedder.queryVector(for: query)
 
         var collected: [(entry: IndexedReference, route: String)] = []
         var seen = Set<ReferenceKey>()
@@ -117,20 +116,12 @@ enum AskContextRetriever {
             add(referenceIndex.statements(citedIn: [question, selectedText, surroundingText]), route: "cited")
             add(referenceIndex.statements(matchingTermsIn: question), route: "term", cap: 2)
             add(referenceIndex.statements(lexicallyMatching: question, limit: 2), route: "body", cap: 2)
-            if let queryVector {
-                add(
-                    referenceIndex.statements(semanticallyMatching: queryVector, question: question, limit: 2),
-                    route: "semantic",
-                    cap: 2
-                )
-            }
         }
 
         var passageRecords: [DocumentPassage] = []
         if let documentIndex, passageLimit > 0 {
             passageRecords = documentIndex.passageRecords(
                 matching: query,
-                queryVector: queryVector,
                 limit: passageLimit,
                 excludingPage: pageIndex
             )

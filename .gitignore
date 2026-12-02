@@ -30,3 +30,8 @@ Snapshots/out/
 __pycache__/
 *.pyc
 Benchmarks/arxiv_scorecard/cache/
+
+# Retrieval-check PDFs and build products. The questions fixture stays.
+Benchmarks/retrieval_check/papers/
+Benchmarks/retrieval_check/.build-stage/
+Benchmarks/retrieval_check/out/

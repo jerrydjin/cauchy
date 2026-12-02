@@ -1,0 +1,946 @@
+{
+  "version": 1,
+  "limit": 5,
+  "query": "question plus a trailing space, matching AskContextRetriever with an empty selection",
+  "excluding_page": null,
+  "papers": [
+    {
+      "id": "2610.20976",
+      "cohort": "dev",
+      "title": "Chemotaxis models with signal-dependent sensitivity and a logistic-type source, III",
+      "pages": 42
+    },
+    {
+      "id": "2610.21341",
+      "cohort": "dev",
+      "title": "Matrix Completion Discriminants",
+      "pages": 29
+    },
+    {
+      "id": "2610.19333",
+      "cohort": "dev",
+      "title": "Algebraic overtwistedness of contact (+1)-surgeries",
+      "pages": 36
+    },
+    {
+      "id": "2610.13792",
+      "cohort": "dev",
+      "title": "The generator problem for C*-algebras with comparison",
+      "pages": 43
+    },
+    {
+      "id": "2610.14991",
+      "cohort": "dev",
+      "title": "Affine realization of tilted Richardson varieties",
+      "pages": 30
+    },
+    {
+      "id": "2610.21627",
+      "cohort": "dev",
+      "title": "Degree Growth of Rational Maps with Laurent Property",
+      "pages": 20
+    },
+    {
+      "id": "2301.02591",
+      "cohort": "wide",
+      "title": "A new proof of gluing formula for analytic torsion forms",
+      "pages": 39
+    },
+    {
+      "id": "2301.13423",
+      "cohort": "wide",
+      "title": "Analysis for idempotent states on quantum permutation groups",
+      "pages": 41
+    },
+    {
+      "id": "2201.01899",
+      "cohort": "wide",
+      "title": "Invariant Galton-Watson trees",
+      "pages": 30
+    },
+    {
+      "id": "2102.00901",
+      "cohort": "wide",
+      "title": "Tangles, relative character varieties, and holonomy perturbed traceless flat moduli spaces",
+      "pages": 20
+    },
+    {
+      "id": "2501.06662",
+      "cohort": "wide",
+      "title": "The magnitude of categories of texts enriched by language models",
+      "pages": 26
+    },
+    {
+      "id": "2301.02670",
+      "cohort": "wide",
+      "title": "Brane wrapping, AKSZ sigma models, and QP manifolds",
+      "pages": 41
+    }
+  ],
+  "questions": [
+    {
+      "paper": "2610.20976",
+      "type": "named",
+      "question": "Where is Theorem 1.1, the local pitchfork bifurcation, stated?",
+      "gold_pages": [
+        6
+      ],
+      "gold_span": "Theorem 1.1 (Local pitchfork bifurcation). Let",
+      "id": "q001",
+      "cohort": "dev",
+      "title": "Chemotaxis models with signal-dependent sensitivity and a logistic-type source, III"
+    },
+    {
+      "paper": "2610.20976",
+      "type": "paraphrase",
+      "question": "Where does a spatially uniform positive steady state split into nearby patterned states once a sensitivity coefficient crosses an explicit threshold, provided only one unstable wavenumber is present?",
+      "gold_pages": [
+        6
+      ],
+      "gold_span": "Let (u∗, v∗) be a positive constant solution of (1.3). Assume that n0 ≥1 is a unique bifurcation mode.",
+      "id": "q002",
+      "cohort": "dev",
+      "title": "Chemotaxis models with signal-dependent sensitivity and a logistic-type source, III"
+    },
+    {
+      "paper": "2610.20976",
+      "type": "assumption",
+      "question": "What hypothesis on the unstable wavenumber is in force when the authors track how the nonlinear sensitivity exponent and the length of the interval change the branch?",
+      "gold_pages": [
+        8
+      ],
+      "gold_span": "Assume that n0 ≥1 is a unique bifurcation mode. Let",
+      "id": "q003",
+      "cohort": "dev",
+      "title": "Chemotaxis models with signal-dependent sensitivity and a logistic-type source, III"
+    },
+    {
+      "paper": "2610.20976",
+      "type": "notation",
+      "question": "Which coefficient computed in the local analysis is reused when the authors vary the sensitivity exponent and the domain length?",
+      "gold_pages": [
+        8
+      ],
+      "gold_span": "Let βn0 be as in Theorem 1.1. Then",
+      "id": "q004",
+      "cohort": "dev",
+      "title": "Chemotaxis models with signal-dependent sensitivity and a logistic-type source, III"
+    },
+    {
+      "paper": "2610.20976",
+      "type": "named",
+      "question": "Where is Theorem 1.4 on spike-like stationary solutions stated?",
+      "gold_pages": [
+        11
+      ],
+      "gold_span": "Theorem 1.4 (Spike-like stationary solutions)",
+      "id": "q005",
+      "cohort": "dev",
+      "title": "Chemotaxis models with signal-dependent sensitivity and a logistic-type source, III"
+    },
+    {
+      "paper": "2610.20976",
+      "type": "late",
+      "question": "Where does the argument that the maximum of the first component blows up along the spike-like branch begin?",
+      "gold_pages": [
+        35
+      ],
+      "gold_span": "We first prove (1.22) for both models at once",
+      "id": "q006",
+      "cohort": "dev",
+      "title": "Chemotaxis models with signal-dependent sensitivity and a logistic-type source, III"
+    },
+    {
+      "paper": "2610.21341",
+      "type": "named",
+      "question": "Where is Proposition 2.1, characterizing a degenerate completion, stated?",
+      "gold_pages": [
+        4
+      ],
+      "gold_span": "Proposition 2.1. Let a ∈AG and let X be a completion of a. Then X is degenerate if and",
+      "id": "q007",
+      "cohort": "dev",
+      "title": "Matrix Completion Discriminants"
+    },
+    {
+      "paper": "2610.21341",
+      "type": "paraphrase",
+      "question": "Where is a filled-in partial matrix said to be singular in the rank sense exactly when some nonzero symmetric matrix supported on the graph annihilates it?",
+      "gold_pages": [
+        4
+      ],
+      "gold_span": "Then X is degenerate if and only if there exists Z",
+      "id": "q008",
+      "cohort": "dev",
+      "title": "Matrix Completion Discriminants"
+    },
+    {
+      "paper": "2610.21341",
+      "type": "assumption",
+      "question": "For which cycle lengths does Theorem 2.4 claim that the triangulation resultant is independent of the triangulation and the ear-removal order?",
+      "gold_pages": [
+        7
+      ],
+      "gold_span": "Theorem 2.4. Let n be an integer with n ≥4",
+      "id": "q009",
+      "cohort": "dev",
+      "title": "Matrix Completion Discriminants"
+    },
+    {
+      "paper": "2610.21341",
+      "type": "notation",
+      "question": "In an SP-tree of a biconnected K4-minor-free graph, what are the original edges called, and what are the edges added for the tree called?",
+      "gold_pages": [
+        21
+      ],
+      "gold_span": "The edges in E are called real, and the added edges",
+      "id": "q010",
+      "cohort": "dev",
+      "title": "Matrix Completion Discriminants"
+    },
+    {
+      "paper": "2610.21341",
+      "type": "named",
+      "question": "Where is Lemma 2.2, the decomposition of a rank-r symmetric matrix as a Gram product, stated?",
+      "gold_pages": [
+        5
+      ],
+      "gold_span": "Lemma 2.2. Let X ∈SV have rank r. There exists U",
+      "id": "q011",
+      "cohort": "dev",
+      "title": "Matrix Completion Discriminants"
+    },
+    {
+      "paper": "2610.21341",
+      "type": "late",
+      "question": "Where is Theorem 2.5 proved, extending the clique-cycle decomposition from K4-minor-free graphs to cycle-completable graphs?",
+      "gold_pages": [
+        28
+      ],
+      "gold_span": "Proof of Theorem 2.5. As defined in Subsection 2.1, a cycle-completable graph is obtained",
+      "id": "q012",
+      "cohort": "dev",
+      "title": "Matrix Completion Discriminants"
+    },
+    {
+      "paper": "2610.19333",
+      "type": "named",
+      "question": "Where is Theorem 1.1 about a Legendrian sphere in the standard contact sphere stated?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Theorem 1.1. Let Λ be a Legendrian sphere in (S2n+1, ξstd), where n ≥1",
+      "id": "q013",
+      "cohort": "dev",
+      "title": "Algebraic overtwistedness of contact (+1)-surgeries"
+    },
+    {
+      "paper": "2610.19333",
+      "type": "paraphrase",
+      "question": "Where does the paper show that a positive contact surgery on a spherical knot in the standard odd-dimensional sphere has an augmentation-free contact homology algebra, except for one excluded classical framing?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Let Λ be a Legendrian sphere in (S2n+1, ξstd), where n ≥1",
+      "id": "q014",
+      "cohort": "dev",
+      "title": "Algebraic overtwistedness of contact (+1)-surgeries"
+    },
+    {
+      "paper": "2610.19333",
+      "type": "assumption",
+      "question": "Which open question asks whether contact (+1)-surgery on a Lagrangian-fillable spherical Legendrian in dimension at least five always yields a tight contact manifold?",
+      "gold_pages": [
+        3
+      ],
+      "gold_span": "Question 1.4. For n ≥2, does contact (+1)-surgery along a Lagrangian-fillable Legendrian sphere",
+      "id": "q015",
+      "cohort": "dev",
+      "title": "Algebraic overtwistedness of contact (+1)-surgeries"
+    },
+    {
+      "paper": "2610.19333",
+      "type": "notation",
+      "question": "What symbol denotes the standard contact structure on the sphere in the statement of the main theorem?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Legendrian sphere in (S2n+1, ξstd)",
+      "id": "q016",
+      "cohort": "dev",
+      "title": "Algebraic overtwistedness of contact (+1)-surgeries"
+    },
+    {
+      "paper": "2610.19333",
+      "type": "named",
+      "question": "Where is Corollary 1.2, the immediate consequence of Theorem 1.1 for a Legendrian sphere, stated?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Corollary 1.2. If Λ ⊂(S2n+1, ξstd) is a Legendrian sphere with",
+      "id": "q017",
+      "cohort": "dev",
+      "title": "Algebraic overtwistedness of contact (+1)-surgeries"
+    },
+    {
+      "paper": "2610.19333",
+      "type": "late",
+      "question": "Where does the proof of Theorem 1.5 begin, for surgery in dimension n at least 2?",
+      "gold_pages": [
+        33
+      ],
+      "gold_span": "Proof of Theorem 1.5. Since n ≥2, the surgery cobordism",
+      "id": "q018",
+      "cohort": "dev",
+      "title": "Algebraic overtwistedness of contact (+1)-surgeries"
+    },
+    {
+      "paper": "2610.13792",
+      "type": "named",
+      "question": "Where is Definition 3.1 of a partition of unity in a unital C*-algebra stated?",
+      "gold_pages": [
+        11
+      ],
+      "gold_span": "Definition 3.1. Let A be a unital C∗-algebra. A partition of unity for A is",
+      "id": "q019",
+      "cohort": "dev",
+      "title": "The generator problem for C*-algebras with comparison"
+    },
+    {
+      "paper": "2610.13792",
+      "type": "paraphrase",
+      "question": "Where does the paper name a finite collection of mutually orthogonal nonzero projections in a unital operator algebra that add up to the unit?",
+      "gold_pages": [
+        11
+      ],
+      "gold_span": "A partition of unity for A is a finite set",
+      "id": "q020",
+      "cohort": "dev",
+      "title": "The generator problem for C*-algebras with comparison"
+    },
+    {
+      "paper": "2610.13792",
+      "type": "assumption",
+      "question": "What does the paper require of a trace before calling the trace diffuse?",
+      "gold_pages": [
+        9
+      ],
+      "gold_span": "A trace τ on a C∗-algebra A is said to be diffuse",
+      "id": "q021",
+      "cohort": "dev",
+      "title": "The generator problem for C*-algebras with comparison"
+    },
+    {
+      "paper": "2610.13792",
+      "type": "notation",
+      "question": "Where is Notation 3.2, for two finite tuples of positive elements, introduced?",
+      "gold_pages": [
+        11
+      ],
+      "gold_span": "Notation 3.2. Let a1, ..., an and b1, ..., bm be positive elements",
+      "id": "q022",
+      "cohort": "dev",
+      "title": "The generator problem for C*-algebras with comparison"
+    },
+    {
+      "paper": "2610.13792",
+      "type": "named",
+      "question": "Where is Corollary 3.21, on a countable generating set of small-area elements, stated?",
+      "gold_pages": [
+        28
+      ],
+      "gold_span": "Corollary 3.21. Let A be a unital, separable C∗-algebra with a faithful",
+      "id": "q023",
+      "cohort": "dev",
+      "title": "The generator problem for C*-algebras with comparison"
+    },
+    {
+      "paper": "2610.13792",
+      "type": "late",
+      "question": "Where does the paper conclude that a simple separable tracially AF C*-algebra has generator rank at most one?",
+      "gold_pages": [
+        34
+      ],
+      "gold_span": "Theorem 4.6. Let A be a simple, separable, tracially AF C∗-algebra. Then",
+      "id": "q024",
+      "cohort": "dev",
+      "title": "The generator problem for C*-algebras with comparison"
+    },
+    {
+      "paper": "2610.14991",
+      "type": "named",
+      "question": "Where is Theorem 1, on the affine construction for a pair of finite Weyl group elements, stated?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Theorem 1. For every pair u, v ∈W0, the affine construction gives a projective irreducible",
+      "id": "q025",
+      "cohort": "dev",
+      "title": "Affine realization of tilted Richardson varieties"
+    },
+    {
+      "paper": "2610.14991",
+      "type": "paraphrase",
+      "question": "Where does the paper say that this projective model has dimension equal to how far apart the two finite Weyl elements sit along a minimal one-way route in a quantum analogue of the Bruhat order?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Its dimension is the length of a shortest directed path from u to v in the quantum",
+      "id": "q026",
+      "cohort": "dev",
+      "title": "Affine realization of tilted Richardson varieties"
+    },
+    {
+      "paper": "2610.14991",
+      "type": "assumption",
+      "question": "What dominance hypothesis on the cocharacter is required in Definition 3.1 of the affine model?",
+      "gold_pages": [
+        12
+      ],
+      "gold_span": "choose a sufficiently dominant regular cocharacter",
+      "id": "q027",
+      "cohort": "dev",
+      "title": "Affine realization of tilted Richardson varieties"
+    },
+    {
+      "paper": "2610.14991",
+      "type": "notation",
+      "question": "Which graph carries the directed paths whose length is the dimension in Theorem 1?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "shortest directed path from u to v in the quantum Bruhat graph",
+      "id": "q028",
+      "cohort": "dev",
+      "title": "Affine realization of tilted Richardson varieties"
+    },
+    {
+      "paper": "2610.14991",
+      "type": "named",
+      "question": "Where is Proposition 4.12, relating a minimal-weight edge to a right multiplication by an affine reflection, stated?",
+      "gold_pages": [
+        20
+      ],
+      "gold_span": "Proposition 4.12. Let x ∈W0 and let µ be a sufficiently dominant regular cocharacter",
+      "id": "q029",
+      "cohort": "dev",
+      "title": "Affine realization of tilted Richardson varieties"
+    },
+    {
+      "paper": "2610.14991",
+      "type": "late",
+      "question": "Where is Theorem 6.2, the equality in integral homology for the fundamental class of the affine model, stated?",
+      "gold_pages": [
+        27
+      ],
+      "gold_span": "Theorem 6.2. Let u, v ∈W0. Let x ∈W0 be such that u ≤x v and let µ be a sufficiently",
+      "id": "q030",
+      "cohort": "dev",
+      "title": "Affine realization of tilted Richardson varieties"
+    },
+    {
+      "paper": "2610.21627",
+      "type": "named",
+      "question": "Where is Theorem 1, on the degree growth of a rational map with the Laurent property, stated?",
+      "gold_pages": [
+        3
+      ],
+      "gold_span": "Theorem 1. Let {xn}n≥0 be a sequence of rational functions in Q(x0, . . . , xm−1)",
+      "id": "q031",
+      "cohort": "dev",
+      "title": "Degree Growth of Rational Maps with Laurent Property"
+    },
+    {
+      "paper": "2610.21627",
+      "type": "paraphrase",
+      "question": "Where is the growth of the degree of the iterates of a rational recurrence reduced to integer vectors, given that every term is a Laurent polynomial in the initial data and one coefficient of the exchange is nonzero?",
+      "gold_pages": [
+        3
+      ],
+      "gold_span": "Suppose that {xn}n≥0 has the Laurent property and that there exists",
+      "id": "q032",
+      "cohort": "dev",
+      "title": "Degree Growth of Rational Maps with Laurent Property"
+    },
+    {
+      "paper": "2610.21627",
+      "type": "assumption",
+      "question": "For which m does Theorem 2 define the auxiliary integer sequence used for the degree formula?",
+      "gold_pages": [
+        4
+      ],
+      "gold_span": "Theorem 2. Let m ≥4 be an integer",
+      "id": "q033",
+      "cohort": "dev",
+      "title": "Degree Growth of Rational Maps with Laurent Property"
+    },
+    {
+      "paper": "2610.21627",
+      "type": "notation",
+      "question": "What does Definition 5 call an integer vector that is smaller than every other vector in a set, in dictionary order?",
+      "gold_pages": [
+        6
+      ],
+      "gold_span": "We say that ρ ∈S is lexicographically minimal in S",
+      "id": "q034",
+      "cohort": "dev",
+      "title": "Degree Growth of Rational Maps with Laurent Property"
+    },
+    {
+      "paper": "2610.21627",
+      "type": "named",
+      "question": "Where is Definition 3 of the set of integer m-tuples with lexicographic order stated?",
+      "gold_pages": [
+        6
+      ],
+      "gold_span": "Definition 3. Consider the set Zm of m-tuples of integers with the lexicographic",
+      "id": "q035",
+      "cohort": "dev",
+      "title": "Degree Growth of Rational Maps with Laurent Property"
+    },
+    {
+      "paper": "2610.21627",
+      "type": "late",
+      "question": "Where does the paper identify the Somos-6 and Somos-7 recurrences as three-term Gale-Robinson recurrences?",
+      "gold_pages": [
+        18
+      ],
+      "gold_span": "Corollary 7. The Somos-6 and Somos-7 recurrences are the three-term Gale–",
+      "id": "q036",
+      "cohort": "dev",
+      "title": "Degree Growth of Rational Maps with Laurent Property"
+    },
+    {
+      "paper": "2301.02591",
+      "type": "named",
+      "question": "Where is Definition 2.1 of the analytic torsion form stated?",
+      "gold_pages": [
+        8
+      ],
+      "gold_span": "Definition 2.1. The analytic torsion form",
+      "id": "q037",
+      "cohort": "wide",
+      "title": "A new proof of gluing formula for analytic torsion forms"
+    },
+    {
+      "paper": "2301.02591",
+      "type": "paraphrase",
+      "question": "Where do the authors say they shorten an existing argument that a secondary invariant of a flat bundle behaves additively when a closed manifold is cut into two pieces along a hypersurface?",
+      "gold_pages": [
+        1
+      ],
+      "gold_span": "proof of the gluing formula for analytic torsion forms, considerably simplifying",
+      "id": "q038",
+      "cohort": "wide",
+      "title": "A new proof of gluing formula for analytic torsion forms"
+    },
+    {
+      "paper": "2301.02591",
+      "type": "assumption",
+      "question": "After the outline, what do the authors assume about the base S and about the metric data near the cutting hypersurface N?",
+      "gold_pages": [
+        6
+      ],
+      "gold_span": "From now on, we assume that S is closed, and T HM, gTZ and hF are product-type near N",
+      "id": "q039",
+      "cohort": "wide",
+      "title": "A new proof of gluing formula for analytic torsion forms"
+    },
+    {
+      "paper": "2301.02591",
+      "type": "notation",
+      "question": "What symbol denotes the analytic torsion form of a fibration with boundary, once absolute or relative boundary conditions are imposed?",
+      "gold_pages": [
+        3
+      ],
+      "gold_span": "could be defined, denoted by Ti",
+      "id": "q040",
+      "cohort": "wide",
+      "title": "A new proof of gluing formula for analytic torsion forms"
+    },
+    {
+      "paper": "2301.02591",
+      "type": "named",
+      "question": "Where is Lemma 4.1, for a flat complex vector bundle over a compact smooth manifold, stated?",
+      "gold_pages": [
+        19
+      ],
+      "gold_span": "Lemma 4.1. Let F →X be a flat complex vector bundle over a compact smooth manifold X",
+      "id": "q041",
+      "cohort": "wide",
+      "title": "A new proof of gluing formula for analytic torsion forms"
+    },
+    {
+      "paper": "2301.02591",
+      "type": "late",
+      "question": "Where does the proof of Theorem 3.12 begin?",
+      "gold_pages": [
+        38
+      ],
+      "gold_span": "It follows from Proposition 3.9, [26, Lemma 2.2] and [8, Theorem 7.37]",
+      "id": "q042",
+      "cohort": "wide",
+      "title": "A new proof of gluing formula for analytic torsion forms"
+    },
+    {
+      "paper": "2301.13423",
+      "type": "named",
+      "question": "Where is the Kawada-Ito theorem recalled as Theorem 0.1?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Let G be a compact separable group. Then a probability distribution on G is idempotent with respect to convolution",
+      "id": "q043",
+      "cohort": "wide",
+      "title": "Analysis for idempotent states on quantum permutation groups"
+    },
+    {
+      "paper": "2301.13423",
+      "type": "paraphrase",
+      "question": "Where does the paper recall that a probability on a compact separable group which equals the law of the product of two independent draws must be the flat measure of some closed sub-object?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "a probability distribution on G is idempotent with respect to convolution if and only if it is the uniform distribution on a closed subgroup",
+      "id": "q044",
+      "cohort": "wide",
+      "title": "Analysis for idempotent states on quantum permutation groups"
+    },
+    {
+      "paper": "2301.13423",
+      "type": "assumption",
+      "question": "What does Theorem 2.19 assume about an idempotent state before concluding anything about its support projection?",
+      "gold_pages": [
+        15
+      ],
+      "gold_span": "Theorem 2.19. Suppose that an idempotent state",
+      "id": "q045",
+      "cohort": "wide",
+      "title": "Analysis for idempotent states on quantum permutation groups"
+    },
+    {
+      "paper": "2301.13423",
+      "type": "notation",
+      "question": "Where does Proposition 2.17 discuss states supported on a group-like projection?",
+      "gold_pages": [
+        14
+      ],
+      "gold_span": "If states ϕ1, ϕ2 on C(G) are supported on a group-like projection",
+      "id": "q046",
+      "cohort": "wide",
+      "title": "Analysis for idempotent states on quantum permutation groups"
+    },
+    {
+      "paper": "2301.13423",
+      "type": "named",
+      "question": "Where is Lemma 5.1, decomposing the unit against a group-like projection, stated?",
+      "gold_pages": [
+        28
+      ],
+      "gold_span": "Suppose p ∈C(G)∗∗is a group-like projection",
+      "id": "q047",
+      "cohort": "wide",
+      "title": "Analysis for idempotent states on quantum permutation groups"
+    },
+    {
+      "paper": "2301.13423",
+      "type": "late",
+      "question": "Where is Proposition 6.6, for a morphism of compact quantum groups into a universal C*-algebra, stated?",
+      "gold_pages": [
+        37
+      ],
+      "gold_span": "Proposition 6.6. Let G and H be compact quantum groups",
+      "id": "q048",
+      "cohort": "wide",
+      "title": "Analysis for idempotent states on quantum permutation groups"
+    },
+    {
+      "paper": "2201.01899",
+      "type": "named",
+      "question": "Where is Theorem 7, the tree size distribution for an invariant Galton-Watson tree, stated?",
+      "gold_pages": [
+        12
+      ],
+      "gold_span": "Theorem 7 (Tree size distribution)",
+      "id": "q049",
+      "cohort": "wide",
+      "title": "Invariant Galton-Watson trees"
+    },
+    {
+      "paper": "2201.01899",
+      "type": "paraphrase",
+      "question": "Where is the law of the number of vertices described for a critical randomly grown family tree that has been conditioned to look the same after a pruning operation?",
+      "gold_pages": [
+        12
+      ],
+      "gold_span": "Theorem 7 (Tree size distribution). Let",
+      "id": "q050",
+      "cohort": "wide",
+      "title": "Invariant Galton-Watson trees"
+    },
+    {
+      "paper": "2201.01899",
+      "type": "assumption",
+      "question": "What does Assumption 1 require of the offspring distribution of the critical branching process?",
+      "gold_pages": [
+        4
+      ],
+      "gold_span": "Assumption 1. Consider a critical Galton-Watson measure",
+      "id": "q051",
+      "cohort": "wide",
+      "title": "Invariant Galton-Watson trees"
+    },
+    {
+      "paper": "2201.01899",
+      "type": "notation",
+      "question": "Which symbol denotes the critical offspring law in Assumption 1?",
+      "gold_pages": [
+        4
+      ],
+      "gold_span": "critical Galton-Watson measure GW",
+      "id": "q052",
+      "cohort": "wide",
+      "title": "Invariant Galton-Watson trees"
+    },
+    {
+      "paper": "2201.01899",
+      "type": "named",
+      "question": "Where is Proposition 1, quoted from the earlier reference on critical Galton-Watson measures with no single-child offspring, stated?",
+      "gold_pages": [
+        5
+      ],
+      "gold_span": "Proposition 1 ([21]). Consider a critical Galton-Watson measure",
+      "id": "q053",
+      "cohort": "wide",
+      "title": "Invariant Galton-Watson trees"
+    },
+    {
+      "paper": "2201.01899",
+      "type": "late",
+      "question": "Where does the appendix proof of Lemma 5, about the tree obtained by pruning, begin?",
+      "gold_pages": [
+        28
+      ],
+      "gold_span": "Proof of Lemma 5. First, we show that the tree",
+      "id": "q054",
+      "cohort": "wide",
+      "title": "Invariant Galton-Watson trees"
+    },
+    {
+      "paper": "2102.00901",
+      "type": "named",
+      "question": "Where is Theorem A, the main result about a regular point of the perturbed flat moduli space, stated?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Theorem A. Suppose A ∈Mπ(X, L) is a regular point. Then A has a neighborhood U so that",
+      "id": "q055",
+      "cohort": "wide",
+      "title": "Tangles, relative character varieties, and holonomy perturbed traceless flat moduli spaces"
+    },
+    {
+      "paper": "2102.00901",
+      "type": "paraphrase",
+      "question": "Where does the paper say that a smooth point of the space of perturbed flat connections has an open neighborhood on which the space is a manifold of the expected dimension?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "is a regular point. Then A has a neighborhood U so that",
+      "id": "q056",
+      "cohort": "wide",
+      "title": "Tangles, relative character varieties, and holonomy perturbed traceless flat moduli spaces"
+    },
+    {
+      "paper": "2102.00901",
+      "type": "assumption",
+      "question": "What regularity hypothesis does Theorem A place on the point A before producing a neighborhood?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Suppose A ∈Mπ(X, L) is a regular point",
+      "id": "q057",
+      "cohort": "wide",
+      "title": "Tangles, relative character varieties, and holonomy perturbed traceless flat moduli spaces"
+    },
+    {
+      "paper": "2102.00901",
+      "type": "notation",
+      "question": "Which space, denoted with a subscript π, contains the point A in the statement of Theorem A?",
+      "gold_pages": [
+        2
+      ],
+      "gold_span": "Suppose A ∈Mπ(X, L) is a regular point",
+      "id": "q058",
+      "cohort": "wide",
+      "title": "Tangles, relative character varieties, and holonomy perturbed traceless flat moduli spaces"
+    },
+    {
+      "paper": "2102.00901",
+      "type": "named",
+      "question": "Where is Proposition 3.1, for a representation of the fundamental group of a closed oriented surface, stated?",
+      "gold_pages": [
+        7
+      ],
+      "gold_span": "Proposition 3.1. Let S be a compact oriented surface without boundary",
+      "id": "q059",
+      "cohort": "wide",
+      "title": "Tangles, relative character varieties, and holonomy perturbed traceless flat moduli spaces"
+    },
+    {
+      "paper": "2102.00901",
+      "type": "late",
+      "question": "Where is Theorem 6.9, the character-variety form of the main theorem, stated?",
+      "gold_pages": [
+        18
+      ],
+      "gold_span": "Theorem 6.9. Suppose A ∈χπ(Y, C) is a regular point. Then A admits a neighborhood U so",
+      "id": "q060",
+      "cohort": "wide",
+      "title": "Tangles, relative character varieties, and holonomy perturbed traceless flat moduli spaces"
+    },
+    {
+      "paper": "2501.06662",
+      "type": "named",
+      "question": "Where is Proposition 2.16, that every autoregressive language model defines a category enriched over the unit interval, stated?",
+      "gold_pages": [
+        11
+      ],
+      "gold_span": "Every autoregressive language model defines a [0, 1]-category whose objects are those of L",
+      "id": "q061",
+      "cohort": "wide",
+      "title": "The magnitude of categories of texts enriched by language models"
+    },
+    {
+      "paper": "2501.06662",
+      "type": "paraphrase",
+      "question": "Where is it shown that a next-token predictor determines a category enriched over the unit interval, with token strings as the objects?",
+      "gold_pages": [
+        11
+      ],
+      "gold_span": "defines a [0, 1]-category whose objects are those of L and whose hom-objects are given by",
+      "id": "q062",
+      "cohort": "wide",
+      "title": "The magnitude of categories of texts enriched by language models"
+    },
+    {
+      "paper": "2501.06662",
+      "type": "assumption",
+      "question": "What does Example 2.3 require before calling a next-token predictor deterministic?",
+      "gold_pages": [
+        7
+      ],
+      "gold_span": "a language model is deterministic if, for any possible prompt",
+      "id": "q063",
+      "cohort": "wide",
+      "title": "The magnitude of categories of texts enriched by language models"
+    },
+    {
+      "paper": "2501.06662",
+      "type": "notation",
+      "question": "What do the authors call N minus one, where N is the cutoff on the length of a string that can be fed back into the predictor?",
+      "gold_pages": [
+        7
+      ],
+      "gold_span": "We can think of N −1 as the context size of the language model",
+      "id": "q064",
+      "cohort": "wide",
+      "title": "The magnitude of categories of texts enriched by language models"
+    },
+    {
+      "paper": "2501.06662",
+      "type": "named",
+      "question": "Where is Proposition 2.9, that an autoregressive model determines a probability mass function on terminating states, stated?",
+      "gold_pages": [
+        9
+      ],
+      "gold_span": "Every autoregressive language model determines a probability mass function",
+      "id": "q065",
+      "cohort": "wide",
+      "title": "The magnitude of categories of texts enriched by language models"
+    },
+    {
+      "paper": "2501.06662",
+      "type": "late",
+      "question": "Where is Philip Hall's theorem used to rewrite the Mobius coefficients of the text category?",
+      "gold_pages": [
+        17
+      ],
+      "gold_span": "theorem [Hall, 1936], cf. [Stanley, 2011, Proposition 3.8.5]",
+      "id": "q066",
+      "cohort": "wide",
+      "title": "The magnitude of categories of texts enriched by language models"
+    },
+    {
+      "paper": "2301.02670",
+      "type": "named",
+      "question": "Where does the abstract say that the reduced QP-manifold depends on topological data of the wrapped cycle?",
+      "gold_pages": [
+        1
+      ],
+      "gold_span": "the reduced QP-manifold depends on topological data",
+      "id": "q067",
+      "cohort": "wide",
+      "title": "Brane wrapping, AKSZ sigma models, and QP manifolds"
+    },
+    {
+      "paper": "2301.02670",
+      "type": "paraphrase",
+      "question": "Where do the authors say that the manifold obtained after their reduction still remembers topological information about the cycle that was wrapped?",
+      "gold_pages": [
+        1
+      ],
+      "gold_span": "depends on topological data of the",
+      "id": "q068",
+      "cohort": "wide",
+      "title": "Brane wrapping, AKSZ sigma models, and QP manifolds"
+    },
+    {
+      "paper": "2301.02670",
+      "type": "assumption",
+      "question": "Where do the authors say they give the conditions required of the QP structure before defining the coisotropic ideal?",
+      "gold_pages": [
+        6
+      ],
+      "gold_span": "We provide the conditions required of the QP structure on M and",
+      "id": "q069",
+      "cohort": "wide",
+      "title": "Brane wrapping, AKSZ sigma models, and QP manifolds"
+    },
+    {
+      "paper": "2301.02670",
+      "type": "notation",
+      "question": "Where is the coisotropic ideal inside the functions on the mapping space defined in general?",
+      "gold_pages": [
+        6
+      ],
+      "gold_span": "define the coisotropic ideal",
+      "id": "q070",
+      "cohort": "wide",
+      "title": "Brane wrapping, AKSZ sigma models, and QP manifolds"
+    },
+    {
+      "paper": "2301.02670",
+      "type": "named",
+      "question": "Where do the authors identify a halfway QP manifold as the cotangent lift of the complete lift of a Poisson structure?",
+      "gold_pages": [
+        20
+      ],
+      "gold_span": "cotangent lift of the complete lift of the Poisson structure",
+      "id": "q071",
+      "cohort": "wide",
+      "title": "Brane wrapping, AKSZ sigma models, and QP manifolds"
+    },
+    {
+      "paper": "2301.02670",
+      "type": "late",
+      "question": "Where is Theorem 1 of the appendix, that the bracket on a coisotropic reduction of a graded Poisson algebra is well-defined, stated?",
+      "gold_pages": [
+        38
+      ],
+      "gold_span": "Theorem 1. Given any coisotrope I, the bracket",
+      "id": "q072",
+      "cohort": "wide",
+      "title": "Brane wrapping, AKSZ sigma models, and QP manifolds"
+    }
+  ]
+}

@@ -200,9 +200,82 @@ struct LexicalDocumentIndex: DocumentIndexProtocol, Sendable {
         return pieces
     }
 
+    /// Lowercase alphanumeric runs of length at least 2. A standalone dotted
+    /// number such as "1.1" or "3.21" is one token: the period belongs to the
+    /// theorem, section, or equation number. A digit that touches a letter
+    /// ("2.7a", "v1.2") still splits on the period.
     nonisolated static func tokenize(_ text: String) -> [String] {
-        text.lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+        let folded = text.lowercased()
+        var tokens: [String] = []
+        var cursor = folded.startIndex
+        var index = folded.startIndex
+        while index < folded.endIndex {
+            if let end = standaloneDottedNumberEnd(in: folded, at: index) {
+                if cursor < index {
+                    tokens.append(contentsOf: alphanumericRuns(in: String(folded[cursor..<index])))
+                }
+                let number = String(folded[index..<end])
+                if number.count >= 2 {
+                    tokens.append(number)
+                }
+                index = end
+                cursor = end
+                continue
+            }
+            index = folded.index(after: index)
+        }
+        if cursor < folded.endIndex {
+            tokens.append(contentsOf: alphanumericRuns(in: String(folded[cursor...])))
+        }
+        return tokens
+    }
+
+    private nonisolated static func alphanumericRuns(in text: String) -> [String] {
+        text.components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { $0.count >= 2 }
+    }
+
+    /// End of a dotted number that starts at `start`, or nil when `start` is
+    /// not the first digit of one. The character before and after the number
+    /// must not be alphanumeric.
+    private nonisolated static func standaloneDottedNumberEnd(
+        in text: String,
+        at start: String.Index
+    ) -> String.Index? {
+        guard isASCIIDigit(text[start]) else { return nil }
+        if start > text.startIndex, isAlphanumeric(text[text.index(before: start)]) {
+            return nil
+        }
+        var index = consumeASCIIDigits(text, from: start)
+        var sawDot = false
+        while index < text.endIndex, text[index] == "." {
+            let afterDot = text.index(after: index)
+            guard afterDot < text.endIndex, isASCIIDigit(text[afterDot]) else { break }
+            index = consumeASCIIDigits(text, from: afterDot)
+            sawDot = true
+        }
+        guard sawDot else { return nil }
+        if index < text.endIndex, isAlphanumeric(text[index]) { return nil }
+        return index
+    }
+
+    private nonisolated static func consumeASCIIDigits(
+        _ text: String,
+        from start: String.Index
+    ) -> String.Index {
+        var index = start
+        while index < text.endIndex, isASCIIDigit(text[index]) {
+            index = text.index(after: index)
+        }
+        return index
+    }
+
+    private nonisolated static func isASCIIDigit(_ character: Character) -> Bool {
+        guard let value = character.asciiValue else { return false }
+        return value >= 48 && value <= 57
+    }
+
+    private nonisolated static func isAlphanumeric(_ character: Character) -> Bool {
+        character.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) }
     }
 }

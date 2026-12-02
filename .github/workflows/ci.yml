@@ -156,3 +156,105 @@ jobs:
           name: retrieval-check
           path: Benchmarks/retrieval_check/out/run-*.json
           if-no-files-found: ignore
+
+  # Times LexicalDocumentIndex.build on arXiv 2609.00233. Not part of the
+  # product change; the job is removed once the before/after medians are recorded.
+  index-build-cpu:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Time index build before and after
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/perf-pdf
+          curl -fsSL -A "cauchy-retrieval-check" \
+            -o /tmp/perf-pdf/2609.00233.pdf \
+            "https://arxiv.org/pdf/2609.00233.pdf"
+          git fetch --depth 1 origin 0112c67b604418dddff70833cc305b3d0198d204
+
+          stage="/tmp/time-index"
+          rm -rf "$stage"
+          mkdir -p "$stage/Sources/TimeIndex"
+          cp Cauchy/Services/DocumentIndex.swift "$stage/Sources/TimeIndex/DocumentIndex.swift"
+          cp Cauchy/Services/LexicalDocumentIndex.swift "$stage/Sources/TimeIndex/LexicalDocumentIndex.swift"
+          cat > "$stage/Sources/TimeIndex/main.swift" <<'EOF'
+          import Darwin
+          import Foundation
+
+          struct Clock {
+              static func cpu() -> UInt64 {
+                  var usage = rusage()
+                  getrusage(RUSAGE_SELF, &usage)
+                  func nanos(_ time: timeval) -> UInt64 {
+                      UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_usec) * 1_000
+                  }
+                  return nanos(usage.ru_utime) + nanos(usage.ru_stime)
+              }
+          }
+
+          @main
+          struct TimeIndexBuild {
+              static func main() {
+                  guard CommandLine.arguments.count == 2 else {
+                      fputs("usage: TimeIndexBuild <pdf>\n", stderr)
+                      exit(1)
+                  }
+                  let url = URL(fileURLWithPath: CommandLine.arguments[1])
+                  let start = Clock.cpu()
+                  guard LexicalDocumentIndex.build(documentURL: url) != nil else {
+                      fputs("index build failed\n", stderr)
+                      exit(1)
+                  }
+                  print("build_cpu_ms \((Clock.cpu() - start) / 1_000_000)")
+              }
+          }
+          EOF
+          cat > "$stage/Package.swift" <<'EOF'
+          // swift-tools-version: 6.2
+          import PackageDescription
+          let package = Package(
+              name: "TimeIndex",
+              platforms: [.macOS(.v26)],
+              targets: [
+                  .executableTarget(
+                      name: "TimeIndex",
+                      path: "Sources/TimeIndex",
+                      swiftSettings: [.swiftLanguageMode(.v5)],
+                      linkerSettings: [.linkedFramework("PDFKit")]
+                  )
+              ]
+          )
+          EOF
+
+          build_and_time() {
+              local label="$1"
+              export MACOSX_DEPLOYMENT_TARGET=26.0
+              xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$stage/build" >&2
+              local bin_dir binary
+              bin_dir="$(xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$stage/build" --show-bin-path | tail -n 1)"
+              binary="${bin_dir}/TimeIndex"
+              local values=()
+              for run in 1 2 3; do
+                  local line cpu
+                  line="$("$binary" /tmp/perf-pdf/2609.00233.pdf)"
+                  echo "${label} run ${run}: ${line}"
+                  cpu="${line#build_cpu_ms }"
+                  values+=("$cpu")
+              done
+              python3 - "$label" "${values[@]}" <<'PY'
+          import statistics, sys
+          label, *raw = sys.argv[1:]
+          values = [int(item) for item in raw]
+          print(f"{label} median_build_cpu_ms {statistics.median(values)} samples {values}")
+          PY
+          }
+
+          echo "tokenizer after (branch)"
+          build_and_time after
+          git show 0112c67b604418dddff70833cc305b3d0198d204:Cauchy/Services/LexicalDocumentIndex.swift \
+            > "$stage/Sources/TimeIndex/LexicalDocumentIndex.swift"
+          echo "tokenizer before (0112c67)"
+          build_and_time before

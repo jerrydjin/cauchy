@@ -114,7 +114,10 @@ def main() -> None:
     ranks = [question["rank"] for question in questions]
     hit5, total = rate(ranks, 5)
     score = mrr(ranks)
-    if hit5 < 57 or total != 72 or score < 0.5514 - 1e-9:
+    # The published baseline MRR 0.5514 is this set's exact 0.551388...
+    # rounded to four decimals. Compare the printed figure, not a cutoff
+    # one ulp above the value that produced it.
+    if hit5 < 57 or total != 72 or round(score, 4) < 0.5514:
         raise SystemExit(f"below the BM25 baseline: hit@5 {hit5}/{total} MRR {score:.4f}")
     floor = {
         "2610.20976": 4,

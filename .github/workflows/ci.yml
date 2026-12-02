@@ -175,12 +175,14 @@ jobs:
             "https://arxiv.org/pdf/2609.00233.pdf"
           git fetch --depth 1 origin 0112c67b604418dddff70833cc305b3d0198d204
 
-          stage="/tmp/time-index"
-          rm -rf "$stage"
-          mkdir -p "$stage/Sources/TimeIndex"
-          cp Cauchy/Services/DocumentIndex.swift "$stage/Sources/TimeIndex/DocumentIndex.swift"
-          cp Cauchy/Services/LexicalDocumentIndex.swift "$stage/Sources/TimeIndex/LexicalDocumentIndex.swift"
-          cat > "$stage/Sources/TimeIndex/main.swift" <<'EOF'
+          write_package() {
+              local stage="$1"
+              local index_src="$2"
+              rm -rf "$stage"
+              mkdir -p "$stage/Sources/TimeIndex"
+              cp Cauchy/Services/DocumentIndex.swift "$stage/Sources/TimeIndex/DocumentIndex.swift"
+              cp "$index_src" "$stage/Sources/TimeIndex/LexicalDocumentIndex.swift"
+              cat > "$stage/Sources/TimeIndex/main.swift" <<'EOF'
           import Darwin
           import Foundation
 
@@ -212,7 +214,7 @@ jobs:
               }
           }
           EOF
-          cat > "$stage/Package.swift" <<'EOF'
+              cat > "$stage/Package.swift" <<'EOF'
           // swift-tools-version: 6.2
           import PackageDescription
           let package = Package(
@@ -228,33 +230,39 @@ jobs:
               ]
           )
           EOF
-
-          build_and_time() {
-              local label="$1"
-              export MACOSX_DEPLOYMENT_TARGET=26.0
-              xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$stage/build" >&2
-              local bin_dir binary
-              bin_dir="$(xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$stage/build" --show-bin-path | tail -n 1)"
-              binary="${bin_dir}/TimeIndex"
-              local values=()
-              for run in 1 2 3; do
-                  local line cpu
-                  line="$("$binary" /tmp/perf-pdf/2609.00233.pdf)"
-                  echo "${label} run ${run}: ${line}"
-                  cpu="${line#build_cpu_ms }"
-                  values+=("$cpu")
-              done
-              python3 - "$label" "${values[@]}" <<'PY'
-          import statistics, sys
-          label, *raw = sys.argv[1:]
-          values = [int(item) for item in raw]
-          print(f"{label} median_build_cpu_ms {statistics.median(values)} samples {values}")
-          PY
           }
 
-          echo "tokenizer after (branch)"
-          build_and_time after
+          export MACOSX_DEPLOYMENT_TARGET=26.0
           git show 0112c67b604418dddff70833cc305b3d0198d204:Cauchy/Services/LexicalDocumentIndex.swift \
-            > "$stage/Sources/TimeIndex/LexicalDocumentIndex.swift"
-          echo "tokenizer before (0112c67)"
-          build_and_time before
+            > /tmp/LexicalDocumentIndex-before.swift
+          write_package /tmp/time-before /tmp/LexicalDocumentIndex-before.swift
+          write_package /tmp/time-after Cauchy/Services/LexicalDocumentIndex.swift
+          build_one() {
+              local stage="$1"
+              xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$stage/build" >&2
+              xcrun --sdk macosx swift build -c release --package-path "$stage" --build-path "$stage/build" --show-bin-path | tail -n 1
+          }
+          before_bin="$(build_one /tmp/time-before)/TimeIndex"
+          after_bin="$(build_one /tmp/time-after)/TimeIndex"
+          # One discarded pass warms the file cache. Measured passes then
+          # alternate so neither tokenizer keeps the warm cache to itself.
+          "$before_bin" /tmp/perf-pdf/2609.00233.pdf >/dev/null
+          before_samples=()
+          after_samples=()
+          for run in 1 2 3; do
+              before_line="$("$before_bin" /tmp/perf-pdf/2609.00233.pdf)"
+              after_line="$("$after_bin" /tmp/perf-pdf/2609.00233.pdf)"
+              echo "before run ${run}: ${before_line}"
+              echo "after run ${run}: ${after_line}"
+              before_samples+=("${before_line#build_cpu_ms }")
+              after_samples+=("${after_line#build_cpu_ms }")
+          done
+          python3 - "${before_samples[@]}" -- "${after_samples[@]}" <<'PY'
+          import statistics, sys
+          raw = sys.argv[1:]
+          split = raw.index("--")
+          before = [int(item) for item in raw[:split]]
+          after = [int(item) for item in raw[split + 1:]]
+          print(f"before median_build_cpu_ms {statistics.median(before)} samples {before}")
+          print(f"after median_build_cpu_ms {statistics.median(after)} samples {after}")
+          PY

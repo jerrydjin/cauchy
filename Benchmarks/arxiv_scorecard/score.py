@@ -15,7 +15,9 @@
   whose detector hit is in the index, or a printed reference resolved to a
   different indexed statement. An HTML equation anchor whose number is not
   printed is aligned to the single equation tag in its PDF sentence; opening
-  any other indexed statement there is a wrong link. A resolved alignment is
+  any other indexed statement there is a wrong link. An HTML theorem, lemma,
+  or definition whose number is not printed is aligned the same way when the
+  words around it contain one statement of that kind. A resolved alignment is
   reported on its own line and is not an answer-key match.
 - No indexed statement that the HTML does not declare, unless the PDF text
   prints that statement as a heading. A heading starts a line: "Proposition
@@ -702,6 +704,194 @@ def _printed_tag_alignments(truth: PaperTruth, pages: list[dict], index: Stateme
     return report
 
 
+# Theorem, lemma, and definition are the in-scope statement kinds. A section
+# heading is not this alignment: "Subsection 2.3" is not "2.3. Example".
+_STATEMENT_ALIGN_KINDS = {"theorem", "lemma", "definition"}
+_STATEMENT_KIND_WORD = {
+    "theorem": frozenset({"theorem", "theorems"}),
+    "lemma": frozenset({"lemma", "lemmas"}),
+    "definition": frozenset({"definition", "definitions"}),
+}
+
+
+def _statement_phrase(snippet: str, kind: str) -> tuple[list[str], list[str]] | None:
+    """Up to five words on each side of the anchor, not counting the kind word.
+
+    The same four-word floor as an equation phrase. "See Lemma 9 now" is too
+    short to identify a sentence. The kind word sits on the tag, so it is not
+    a neighbor: "implies Lemma 9 via" contributes "implies" and "via".
+    """
+    if SNIPPET_MARK not in snippet:
+        return None
+    before, _own, after = snippet.split(SNIPPET_MARK, 2)
+    before_words = [ascii_ligatures(word).lower() for word in _ALIGN_WORD.findall(before)][-5:]
+    after_words = [ascii_ligatures(word).lower() for word in _ALIGN_WORD.findall(after)][:5]
+    if before_words and before_words[-1] in _STATEMENT_KIND_WORD[kind]:
+        before_words = before_words[:-1]
+    if len(before_words) + len(after_words) < 4:
+        return None
+    return before_words, after_words
+
+
+def _statement_tokens(text: str) -> list[tuple]:
+    """Breaks, statement tags, and words. Words inside a tag are dropped.
+
+    A tag is only a theorem, lemma, or definition the detector already names.
+    Neighbor words stop at the next tag, so "Lemma 2.1, and then Lemma 2.2"
+    gives each number its own phrase. A sentence break stays in the stream
+    and does not end the phrase: the HTML snippet often includes the previous
+    sentence.
+    """
+    events: list[tuple] = []
+    for match in _ALIGN_BREAK.finditer(text):
+        events.append((match.start(), 0, "break", "", "", match.start(), match.end()))
+    for match in all_references(text, "main"):
+        if match.kind not in _STATEMENT_ALIGN_KINDS:
+            continue
+        events.append((match.start, 1, "tag", match.kind, match.number, match.start, match.end))
+    for match in _ALIGN_WORD.finditer(text):
+        events.append((
+            match.start(), 2, "word", "", ascii_ligatures(match.group(0)).lower(), match.start(), match.end(),
+        ))
+    events.sort(key=lambda item: (item[0], item[1]))
+    tags = [item for item in events if item[2] == "tag"]
+    cleaned = []
+    for item in events:
+        if item[2] == "word" and any(tag[5] <= item[0] < tag[6] for tag in tags):
+            continue
+        cleaned.append(item)
+    return cleaned
+
+
+def _statement_phrase_hits(tokens: list[tuple], before: list[str], after: list[str]) -> list[int]:
+    found = []
+    for index, token in enumerate(tokens):
+        if token[2] != "tag":
+            continue
+        left: list[str] = []
+        for item in reversed(tokens[:index]):
+            if item[2] == "tag":
+                break
+            if item[2] == "word":
+                left.append(item[4])
+            if len(left) >= len(before):
+                break
+        left.reverse()
+        right: list[str] = []
+        for item in tokens[index + 1 :]:
+            if item[2] == "tag":
+                break
+            if item[2] == "word":
+                right.append(item[4])
+            if len(right) >= len(after):
+                break
+        if len(left) < len(before) or len(right) < len(after):
+            continue
+        if before and left[-len(before) :] != before:
+            continue
+        if after and right[: len(after)] != after:
+            continue
+        found.append(index)
+    return found
+
+
+def _printed_statement_alignments(
+    truth: PaperTruth,
+    pages: list[dict],
+    index: StatementIndex,
+    profile: str,
+) -> dict:
+    """Align an HTML statement number to the one printed in its sentence.
+
+    LaTeXML sometimes numbers a theorem with a counter the PDF does not print:
+    the sentence says "Lemma 2.1" and the anchor says "Lemma 9". Only a
+    theorem, lemma, or definition whose number is absent from the PDF is
+    eligible, the same guard as an equation tag. The words around the anchor
+    must hit one statement of that kind. A sentence break does not end the
+    phrase; the next statement tag does. best_reference must open that tag.
+    Two HTML anchors on one printed statement are ambiguous. A different kind
+    in that spot is not an alignment and is not a wrong link. Opening a
+    different indexed statement of the same kind is a wrong link.
+    """
+    report = _empty_alignment()
+    folded = ascii_ligatures("\n".join(page["text"] for page in pages))
+    page_tokens = [_statement_tokens(page["text"]) for page in pages]
+    classified: list[tuple] = []
+    for mention in truth.mentions:
+        if mention.in_citation or mention.kind not in _STATEMENT_ALIGN_KINDS:
+            continue
+        if re.search(
+            rf"(?i)\b{mention.kind}s?\s+{re.escape(mention.number)}(?!\.\d)(?!\d)",
+            folded,
+        ):
+            continue
+        phrase = _statement_phrase(mention.snippet, mention.kind)
+        if phrase is None:
+            report["unmatched"] += 1
+            continue
+        before, after = phrase
+        hits = []
+        for page_index, tokens in enumerate(page_tokens):
+            for token_index in _statement_phrase_hits(tokens, before, after):
+                token = tokens[token_index]
+                if token[3] != mention.kind:
+                    continue
+                hits.append((page_index, token))
+        if len(hits) != 1:
+            report["ambiguous" if hits else "unmatched"] += 1
+            continue
+        page_index, token = hits[0]
+        if token[4] == mention.number:
+            report["unmatched"] += 1
+            continue
+        classified.append((mention, page_index, token))
+    spans: dict[tuple, list] = defaultdict(list)
+    for mention, page_index, token in classified:
+        spans[(page_index, token[5], token[6])].append((mention, page_index, token))
+    drop_resolved: dict[tuple[str, str], int] = defaultdict(int)
+    drop_wrong: dict[tuple[str, str], int] = defaultdict(int)
+    wrong_examples: dict[tuple[str, str], list] = defaultdict(list)
+    for group in spans.values():
+        if len(group) != 1:
+            report["ambiguous"] += len(group)
+            continue
+        mention, page_index, token = group[0]
+        printed = token[4]
+        opened = best_reference(pages[page_index]["text"], token[5], profile)
+        key = (mention.kind, mention.number)
+        contains = opened is not None and opened.start <= token[5] < opened.end
+        indexed = contains and index.lookup(opened.kind, opened.number) is not None
+        if (
+            contains
+            and opened.kind == mention.kind
+            and opened.number == printed
+            and indexed
+        ):
+            report["resolved"] += 1
+            drop_resolved[key] += 1
+            _add(report["examples"], f"HTML {mention.kind} {mention.number} aligned to printed {printed}")
+            continue
+        if indexed and opened.kind == mention.kind:
+            report["wrong_links"] += 1
+            drop_wrong[key] += 1
+            example = (
+                f"p.{page_index + 1} HTML {mention.kind} {mention.number} aligned to printed {printed} "
+                f"opened {opened.kind} {opened.number}"
+            )
+            wrong_examples[key].append(example)
+            _add(report["examples"], example)
+            continue
+        report["missed"] += 1
+        _add(
+            report["examples"],
+            f"HTML {mention.kind} {mention.number} saw printed {printed}, which did not open",
+        )
+    report["drop_resolved"] = dict(drop_resolved)
+    report["drop_wrong"] = dict(drop_wrong)
+    report["wrong_examples"] = {key: value for key, value in wrong_examples.items()}
+    return report
+
+
 def score_profile(
     truth: PaperTruth,
     pages: list[dict],
@@ -728,8 +918,11 @@ def score_profile(
     equation_misses = 0
     applied_resolved = 0
     applied_wrong = 0
+    statement_applied_resolved = 0
+    statement_applied_wrong = 0
     examples: dict[str, list] = {"missed": [], "wrong": [], "citation": []}
     aligned = _printed_tag_alignments(truth, pages, index, profile)
+    statement_aligned = _printed_statement_alignments(truth, pages, index, profile)
     questions = _section_questions(truth, pages, structure)
     section_cache = {item["number"]: item["ok"] for item in questions["probed"]}
     for number in {item[1] for item in grouped if item[0] == "section"}:
@@ -748,11 +941,18 @@ def score_profile(
         key = (kind, number)
         take_resolved = min(aligned["drop_resolved"].get(key, 0), shortfall)
         take_wrong = min(aligned["drop_wrong"].get(key, 0), shortfall - take_resolved)
-        extraction_misses += shortfall - take_resolved - take_wrong
+        left = shortfall - take_resolved - take_wrong
+        statement_resolved = min(statement_aligned["drop_resolved"].get(key, 0), left)
+        statement_wrong = min(statement_aligned["drop_wrong"].get(key, 0), left - statement_resolved)
+        extraction_misses += left - statement_resolved - statement_wrong
         applied_resolved += take_resolved
         applied_wrong += take_wrong
-        wrong += take_wrong
+        statement_applied_resolved += statement_resolved
+        statement_applied_wrong += statement_wrong
+        wrong += take_wrong + statement_wrong
         for example in aligned["wrong_examples"].get(key, [])[:take_wrong]:
+            _add(examples["wrong"], example)
+        for example in statement_aligned["wrong_examples"].get(key, [])[:statement_wrong]:
             _add(examples["wrong"], example)
         hit_misses = 0
         for page_index, start, end, surface in hits:
@@ -867,6 +1067,16 @@ def score_profile(
         "unmatched": aligned["unmatched"],
         "examples": aligned["examples"],
     }
+    # Same rule as a printed tag: only the alignments that left the extraction
+    # tally are the gain. A classified alignment past the shortfall stays out.
+    statement_number_aligned = {
+        "resolved": statement_applied_resolved,
+        "missed": statement_aligned["missed"],
+        "wrong_links": statement_applied_wrong,
+        "ambiguous": statement_aligned["ambiguous"],
+        "unmatched": statement_aligned["unmatched"],
+        "examples": statement_aligned["examples"],
+    }
 
     denominator = correct + missed + wrong + extraction_misses
     rate = 1.0 if denominator == 0 else correct / denominator
@@ -895,6 +1105,7 @@ def score_profile(
         "false_declaration_count": len(false_keys),
         "printed_equation_tags": printed_tags,
         "printed_tag_aligned": printed_tag_aligned,
+        "statement_number_aligned": statement_number_aligned,
         "equation_misses": equation_misses,
         "pdf_verified_declarations": pdf_verified,
         "pdf_verified_count": len(pdf_verified),

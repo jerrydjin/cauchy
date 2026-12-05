@@ -1901,6 +1901,196 @@ class PrintedTagAlignmentTests(unittest.TestCase):
         self.assertEqual(card["correct"], 0)
 
 
+class PrintedStatementAlignmentTests(unittest.TestCase):
+    """Synthetic text. An HTML statement number the PDF does not print is
+    aligned only when the words around it contain one statement of that kind."""
+
+    def score(self, mentions: list, text: str, declarations: list | None = None) -> dict:
+        from ground_truth import Declaration, PaperTruth, SectionInfo
+        from score import score_profile
+
+        declared = declarations if declarations is not None else [
+            Declaration("lemma", "2.1", None, 0),
+        ]
+        truth = PaperTruth(
+            mentions=mentions,
+            declarations=declared,
+            sections=[SectionInfo("1", "Introduction", 1)],
+        )
+        pages = [{"page_index": 0, "text": text}]
+        return score_profile(truth, pages, "main", use_structure=False)
+
+    def mention(self, number: str, snippet: str, kind: str = "lemma"):
+        from ground_truth import Mention
+
+        return Mention(kind, number, "named", kind, False, snippet, "S1")
+
+    def test_one_printed_statement_aligns_and_is_not_an_answer_key_match(self) -> None:
+        card = self.score(
+            [self.mention(
+                "9",
+                "which implies Lemma \ue0009\ue000 via the bound shown earlier today.",
+            )],
+            "\n".join([
+                "Lemma 2.1. The claim is short enough.",
+                "which implies Lemma 2.1 via the bound shown earlier today.",
+            ]),
+        )
+        aligned = card["statement_number_aligned"]
+        self.assertEqual(aligned["resolved"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["correct"], 0)
+        self.assertEqual(card["extraction_misses"], 0)
+        self.assertIn("aligned to printed 2.1", aligned["examples"][0])
+
+    def test_a_later_statement_in_the_sentence_does_not_block_the_phrase(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [self.mention(
+                "9",
+                "value is ample, so by Lemma \ue0009\ue000 we have the final estimate today.",
+            )],
+            "\n".join([
+                "Lemma 2.1. The claim is short enough.",
+                "Lemma 2.2. The claim is short enough.",
+                "Lemma 2.2 then implies that the value is ample, so by Lemma 2.1 we have the final estimate today.",
+            ]),
+            [
+                Declaration("lemma", "2.1", None, 0),
+                Declaration("lemma", "2.2", None, 1),
+            ],
+        )
+        aligned = card["statement_number_aligned"]
+        self.assertEqual(aligned["resolved"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 0)
+
+    def test_two_sentences_with_the_same_words_do_not_align(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [self.mention(
+                "9",
+                "which implies Lemma \ue0009\ue000 via the bound shown earlier today.",
+            )],
+            "\n".join([
+                "Lemma 2.1. The claim is short enough.",
+                "Lemma 2.2. The claim is short enough.",
+                "which implies Lemma 2.1 via the bound shown earlier today.",
+                "which implies Lemma 2.2 via the bound shown earlier today.",
+            ]),
+            [
+                Declaration("lemma", "2.1", None, 0),
+                Declaration("lemma", "2.2", None, 1),
+            ],
+        )
+        aligned = card["statement_number_aligned"]
+        self.assertEqual(aligned["resolved"], 0)
+        self.assertEqual(aligned["ambiguous"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+
+    def test_a_different_kind_is_not_a_wrong_link(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [self.mention(
+                "9",
+                "which implies Lemma \ue0009\ue000 via the bound shown earlier today.",
+            )],
+            "\n".join([
+                "Theorem 2.1. The claim is short enough.",
+                "which implies Theorem 2.1 via the bound shown earlier today.",
+            ]),
+            [Declaration("theorem", "2.1", None, 0)],
+        )
+        aligned = card["statement_number_aligned"]
+        self.assertEqual(aligned["resolved"], 0)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+
+    def test_a_number_the_pdf_does_print_is_not_realigned(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [
+                self.mention(
+                    "4",
+                    "Apply Lemma \ue0004\ue000 before the estimate is recorded today.",
+                ),
+                self.mention(
+                    "4",
+                    "Quote Lemma \ue0004\ue000 before the estimate is recorded today.",
+                ),
+                self.mention(
+                    "4",
+                    "which implies Lemma \ue0004\ue000 via the bound shown earlier today.",
+                ),
+            ],
+            "\n".join([
+                "Lemma 4. The claim is short enough.",
+                "Apply Lemma 4 before the estimate is recorded today.",
+                "which implies Lemma 2.1 via the bound shown earlier today.",
+            ]),
+            [Declaration("lemma", "4", None, 0), Declaration("lemma", "2.1", None, 1)],
+        )
+        aligned = card["statement_number_aligned"]
+        self.assertEqual(aligned["resolved"], 0)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+
+    def test_a_sentence_break_inside_the_phrase_still_aligns(self) -> None:
+        card = self.score(
+            [self.mention(
+                "9",
+                "The estimate is recorded today. Which implies Lemma \ue0009\ue000 via the bound shown earlier.",
+            )],
+            "\n".join([
+                "Lemma 2.1. The claim is short enough.",
+                "The estimate is recorded today. Which implies Lemma 2.1 via the bound shown earlier.",
+            ]),
+        )
+        aligned = card["statement_number_aligned"]
+        self.assertEqual(aligned["resolved"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 0)
+
+    def test_fewer_than_four_neighbor_words_stay_a_miss(self) -> None:
+        card = self.score(
+            [self.mention("9", "See Lemma \ue0009\ue000 now.")],
+            "\n".join([
+                "Lemma 2.1. The claim is short enough.",
+                "See Lemma 2.1 now.",
+            ]),
+        )
+        aligned = card["statement_number_aligned"]
+        self.assertEqual(aligned["resolved"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+        self.assertEqual(card["wrong_links"], 0)
+
+    def test_a_printed_statement_the_app_does_not_index_stays_a_miss(self) -> None:
+        card = self.score(
+            [self.mention(
+                "9",
+                "which implies Lemma \ue0009\ue000 via the bound shown earlier today.",
+            )],
+            "which implies Lemma 2.1 via the bound shown earlier today.",
+            [],
+        )
+        aligned = card["statement_number_aligned"]
+        self.assertEqual(aligned["resolved"], 0)
+        self.assertEqual(aligned["missed"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+        self.assertEqual(card["wrong_links"], 0)
+
+
 class SectionListMentionTests(unittest.TestCase):
     """Synthetic lines only. A section list names every printed number."""
 

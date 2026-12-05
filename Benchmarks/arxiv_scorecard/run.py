@@ -654,6 +654,27 @@ def _aligned_line(rows: list[dict]) -> str:
     )
 
 
+def _statement_aligned_line(rows: list[dict]) -> str:
+    """HTML statement numbers scored against the one statement printed beside those words."""
+    resolved = missed = wrong = ambiguous = unmatched = 0
+    for row in rows:
+        item = row["profiles"]["main"].get("statement_number_aligned") or {}
+        resolved += item.get("resolved", 0)
+        missed += item.get("missed", 0)
+        wrong += item.get("wrong_links", 0)
+        ambiguous += item.get("ambiguous", 0)
+        unmatched += item.get("unmatched", 0)
+    return (
+        f"Statement-number aligned: {resolved} resolved, {missed} not opened, "
+        f"{wrong} wrong links, {ambiguous} skipped as ambiguous, {unmatched} unmatched. "
+        "An HTML theorem, lemma, or definition whose number is not printed is aligned when "
+        "the words around the anchor contain one statement of that kind. "
+        "Resolved alignments are removed from extraction misses and are not answer-key matches. "
+        "A different kind in that spot is not an alignment. "
+        "Opening a different indexed statement of the same kind is a wrong link and fails the paper."
+    )
+
+
 def _printed_tag_line(rows: list[dict]) -> str:
     """Answer-key totals stay in the columns above. This line is only tags the HTML does not declare."""
     resolved = missed = wrong = 0
@@ -896,6 +917,8 @@ def _write_markdown(payload: dict) -> None:
         "",
         _aligned_line(random_rows),
         "",
+        _statement_aligned_line(random_rows),
+        "",
         _search_blurb(random_rows),
         "",
         *_first_fail_lines(random_rows),
@@ -1033,6 +1056,10 @@ def _aligned_sum(rows: list[dict], field: str) -> int:
     return sum((row["profiles"]["main"].get("printed_tag_aligned") or {}).get(field, 0) for row in rows)
 
 
+def _statement_sum(rows: list[dict], field: str) -> int:
+    return sum((row["profiles"]["main"].get("statement_number_aligned") or {}).get(field, 0) for row in rows)
+
+
 def _pdf_only(rows: list[dict]) -> tuple[int, int, int]:
     resolved = missed = wrong = 0
     for row in rows:
@@ -1046,7 +1073,7 @@ def _pdf_only(rows: list[dict]) -> tuple[int, int, int]:
 def _score_table(base: dict, head: dict) -> str:
     """One table from two harness JSON files scored on the same cache."""
     lines = [
-        "| | main b47b362 | this branch |",
+        "| | main | this branch |",
         "|---|---:|---:|",
     ]
     labels = (("original", "dev"), ("wide", "wide"))
@@ -1078,6 +1105,11 @@ def _score_table(base: dict, head: dict) -> str:
             f"{_aligned_sum(before, 'missed')} not opened, {_aligned_sum(before, 'wrong_links')} wrong | "
             f"{_aligned_sum(after, 'resolved')} resolved, {_aligned_sum(after, 'ambiguous')} ambiguous, "
             f"{_aligned_sum(after, 'missed')} not opened, {_aligned_sum(after, 'wrong_links')} wrong |"
+        )
+        lines.append(
+            f"| {label} statement numbers aligned | "
+            f"{_statement_sum(before, 'resolved')} resolved, {_statement_sum(before, 'wrong_links')} wrong | "
+            f"{_statement_sum(after, 'resolved')} resolved, {_statement_sum(after, 'wrong_links')} wrong |"
         )
         base_hit, base_den, base_wrong = _pdf_only(before)
         head_hit, head_den, head_wrong = _pdf_only(after)
@@ -1186,6 +1218,7 @@ def main() -> None:
             flush=True,
         )
         print(f"  {_aligned_line(subset)}", flush=True)
+        print(f"  {_statement_aligned_line(subset)}", flush=True)
         print(f"  {_printed_tag_line(subset)}", flush=True)
     print(
         f"WIDE refs {_card_sum(random_rows, 'correct')}/{_card_sum(random_rows, 'denominator')} "
@@ -1194,6 +1227,7 @@ def main() -> None:
         flush=True,
     )
     print(f"WIDE {_aligned_line(random_rows)}", flush=True)
+    print(f"WIDE {_statement_aligned_line(random_rows)}", flush=True)
     print(f"WIDE {_printed_tag_line(random_rows)}", flush=True)
 
 

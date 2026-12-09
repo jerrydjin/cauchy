@@ -304,14 +304,28 @@ _ITEM_HREF = re.compile(r"(?:^|#|\.)(?:I\d+|ix?\d+)(?:\.|$)")
 # A float lives under a section id: #S2.F1 is Figure 1, #S3.T2 is Table 2.
 # The link text is the float's own number, not a section number.
 _FLOAT_HREF = re.compile(r"\.(?:F|T)\d+\b")
+# A section title can contain the word ("paraxial wave equation",
+# "Navier-Stokes equations") while the href is the section (#S2, #S4).
+# That link is not an equation. An equation anchor (#S2.E3) and an equation
+# group (#S4.EGx8) still are, and so is a non-section href whose title
+# names an equation. "Lemma C.1 ‣ Appendix C The equation" is already a
+# lemma from the title above, before this test.
+_EQUATION_HREF = re.compile(r"\.E\d+\b")
+
+
+def _is_section_href(href: str) -> bool:
+    if _ITEM_HREF.search(href) or _FLOAT_HREF.search(href):
+        return False
+    return href.startswith("#S") and ".Thm" not in href and ".E" not in href
 
 
 def _target(title: str, href: str, link_text: str) -> tuple[str, str] | None:
-    titled = _TITLE_KIND.match(title.replace("\xa0", " ").strip())
+    cleaned = title.replace("\xa0", " ").strip()
+    titled = _TITLE_KIND.match(cleaned)
     if titled:
         kind = STATEMENT_KINDS.get(titled.group(1).lower(), "other")
         return kind, titled.group(2)
-    if re.search(r"\.E\d+\b", href) or "equation" in title.lower():
+    if _EQUATION_HREF.search(href) or ("equation" in cleaned.lower() and not _is_section_href(href)):
         number = _NUMBER.search(link_text.replace("\xa0", " "))
         if number:
             return "equation", number.group(0)

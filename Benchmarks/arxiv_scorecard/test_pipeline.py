@@ -506,6 +506,20 @@ class PrintedNumberTests(unittest.TestCase):
         mentioned = [(item.kind, item.number) for item in truth.mentions if not item.in_citation]
         self.assertEqual(mentioned, [("section", "2"), ("section", "2.1.3")])
 
+    def test_a_section_title_containing_equation_is_a_section(self) -> None:
+        # Synthetic. The href is the section. "equation" is in the section
+        # title, not the name of the link. An equation anchor and an equation
+        # group stay equations when the same word appears in a breadcrumb.
+        html = """
+        <p>In Section <a class="ltx_ref" href="#S2"
+          title="2 Mathematical setup for the paraxial wave equation ‣ Paper">2</a>
+        the identity (<a class="ltx_ref" href="#S2.E2" title="In 2 The wave equation">2</a>)
+        matches <a class="ltx_ref" href="#S4.EGx8" title="In 4. Example: the Navier-Stokes equations">4.1</a>.</p>
+        """
+        truth = parse_html(html)
+        mentioned = [(item.kind, item.number) for item in truth.mentions if not item.in_citation]
+        self.assertEqual(mentioned, [("section", "2"), ("equation", "2"), ("equation", "4.1")])
+
     def test_bare_equation_tag_stays_when_the_pdf_prints_it(self) -> None:
         html = """
         <div id="S1"><span class="ltx_tag ltx_tag_equation" id="S1.E1">(1)</span></div>

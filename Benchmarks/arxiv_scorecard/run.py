@@ -686,7 +686,7 @@ def _printed_tag_line(rows: list[dict]) -> str:
     denominator = resolved + missed + wrong
     return (
         f"Printed equation tags (PDF-only): {resolved}/{denominator} resolved, "
-        f"{wrong} wrong links. These cites are “(N)”, “eq. (N)”, “equation (N)”, or “Equation N” "
+        f"{wrong} wrong links. These cites are “(N)”, “eq. (N)”, “equation (N)”, or “equation N” "
         "whose number is printed as an equation tag and is not an HTML equation anchor. "
         "They are not included in the answer-key resolution rate or its wrong-link count."
     )

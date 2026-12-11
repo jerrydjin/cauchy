@@ -303,8 +303,9 @@ enum ReferenceDetector {
         }
     }
 
-    /// "Equation 3.4" without parentheses. The declaration filter does not
-    /// index this match; it is only a reference to a printed tag.
+    /// "Equation 3.4" and "the equation 5.1" without parentheses. The
+    /// declaration filter does not index this match; it is only a reference
+    /// to a printed tag.
     private static func equationWordMatches(in text: String) -> [DetectedReferenceMatch] {
         matches(from: equationWordRegex, in: text) { match, source in
             guard let numberRange = Range(match.range(at: 1), in: source),

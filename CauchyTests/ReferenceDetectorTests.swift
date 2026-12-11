@@ -50,6 +50,26 @@ final class ReferenceDetectorTests: XCTestCase {
         XCTAssertEqual(reference?.number, "2.3")
     }
 
+    func testEquationWordNamesTheTagInEitherCase() {
+        // Synthetic. "the equation 5.1" is the tag a reader follows. "Equations 3"
+        // is a plural, and "equation 2[...]" is the name of a Painlevé equation.
+        let lower = "and the equation 5.1, that is"
+        let match = ReferenceDetector.allReferences(in: lower).first { $0.reference.number == "5.1" }
+        XCTAssertEqual(match?.reference.kind, .equation)
+        XCTAssertEqual(match.map { String(lower[$0.range]) }, "equation 5.1")
+        XCTAssertEqual(
+            ReferenceDetector.firstReference(in: "The equation 5.1 Suppose k is positive.")?.number,
+            "5.1"
+        )
+        XCTAssertEqual(
+            ReferenceDetector.firstReference(in: "monomials in Equation 2. We see")?.number,
+            "2"
+        )
+        XCTAssertNil(ReferenceDetector.firstReference(in: "Equations 3 do not match."))
+        XCTAssertNil(ReferenceDetector.firstReference(in: "the Painlevé IV equation 2[e] is a name."))
+        XCTAssertNil(ReferenceDetector.firstReference(in: "equation a.1 is not an appendix tag."))
+    }
+
     func testSubequationPartLetterUsesTheBaseNumber() {
         let text = "Compare (2.7a) with (2.7b), and ignore (1a)."
         let matches = ReferenceDetector.allReferences(in: text)

@@ -45,6 +45,25 @@ class DetectorTests(unittest.TestCase):
             self.assertEqual((by_paren.kind, by_paren.number), ("equation", "1.2"))
             eq = first_reference("from Eq. (2.3) it follows", profile)
             self.assertEqual((eq.kind, eq.number), ("equation", "2.3"))
+            # "the equation 5.1" is the tag. "Equations 3" and "equation 2[...]" are not.
+            word = "and the equation 5.1, that is"
+            named = next(item for item in all_references(word, profile) if item.number == "5.1")
+            self.assertEqual((named.kind, named.text), ("equation", "equation 5.1"))
+            self.assertEqual(
+                first_reference("The equation 5.1 Suppose k is positive.", profile).number,
+                "5.1",
+            )
+            self.assertEqual(
+                first_reference("monomials in Equation 2. We see", profile).number,
+                "2",
+            )
+            self.assertIsNone(first_reference("Equations 3 do not match.", profile))
+            self.assertIsNone(first_reference("the Painlevé IV equation 2[e] is a name.", profile))
+            self.assertIsNone(first_reference("equation a.1 is not an appendix tag.", profile))
+            self.assertEqual(
+                declaration_matches("and the equation 5.1, that is\n", {}, profile),
+                [],
+            )
             parts = all_references("Compare (2.7a) with (2.7b), and ignore (1a).", profile)
             self.assertEqual([(item.kind, item.number) for item in parts], [("equation", "2.7"), ("equation", "2.7")])
             self.assertEqual([item.text for item in parts], ["(2.7a)", "(2.7b)"])
@@ -1048,6 +1067,31 @@ class DeclarationTests(unittest.TestCase):
         hits = _hits_for(pages, "equation", "4.2")
         self.assertEqual(sorted(item[3] for item in hits), ["(4.2a)", "(4.2b)"])
         self.assertEqual(_hits_for(pages, "equation", "1"), [])
+
+    def test_equation_word_surface_is_the_same_reference(self) -> None:
+        # Synthetic. The parenthesis tag and the word both name 5.1.
+        # "equation 5.10" is a different tag, and "equation 2[...]" is a name.
+        from score import _hits_for  # noqa: E402
+
+        page = "\n".join([
+            "and the equation 5.1, that is,",
+            "(5.1)",
+            "later equation 5.10 holds, and equation 2[e] is a name.",
+            "monomials in Equation 2.",
+        ])
+        pages = [{"page_index": 0, "text": page}]
+        self.assertEqual(
+            sorted(item[3] for item in _hits_for(pages, "equation", "5.1")),
+            ["(5.1)", "equation 5.1"],
+        )
+        self.assertEqual(
+            [item[3] for item in _hits_for(pages, "equation", "5.10")],
+            ["equation 5.10"],
+        )
+        self.assertEqual(
+            [item[3] for item in _hits_for(pages, "equation", "2")],
+            ["Equation 2"],
+        )
 
     def test_bare_subequation_family_is_the_base_equation(self) -> None:
         # Synthetic. Two part letters make the base equation; one does not.

@@ -37,6 +37,7 @@ from collections import defaultdict
 
 from cauchy_logic import (
     EQUATION,
+    EQUATION_WORD,
     Match,
     OutlineNode,
     PageSnapshot,
@@ -49,6 +50,7 @@ from cauchy_logic import (
     best_reference,
     build_statement_index,
     declaration_matches,
+    equation_word_surface,
     _explicit_section_number,
     _is_line_start_statement,
     fold_ligatures,
@@ -185,7 +187,13 @@ def _patterns(kind: str, number: str) -> list[re.Pattern[str]]:
         # pattern. A lone "(1a)" does not.
         letter = r"[a-z]" if "." in number else ""
         optional = f"{letter}?" if letter else ""
-        return [re.compile(rf"(?i)(?:\beq(?:uation)?\.?\s*)?\(\s*{re.escape(number)}{optional}\s*\)")]
+        # The word form is the same pattern as ReferenceParsing.equationWordPattern.
+        # "(5.1)" and "the equation 5.1" are both that equation. "equation 5.10"
+        # is not 5.1, and "equation 2[...]" is not equation 2.
+        return [
+            re.compile(rf"(?i)(?:\beq(?:uation)?\.?\s*)?\(\s*{re.escape(number)}{optional}\s*\)"),
+            re.compile(equation_word_surface(number)),
+        ]
     word = _KIND_PATTERN.get(kind)
     if word is None:
         return []
@@ -411,7 +419,7 @@ def _printed_equation_tags(truth: PaperTruth, pages: list[dict], index: Statemen
     """References to equation tags the PDF prints and the HTML does not declare.
 
     Kept out of the answer-key counts. A reference is "(N)", "eq. (N)",
-    "equation (N)", or "Equation N". It counts when that number is an indexed
+    "equation (N)", or "equation N". It counts when that number is an indexed
     equation and the index entry is the printed tag. The tag line itself is
     not a reference. Opening a different indexed statement is a wrong link.
     """
@@ -473,9 +481,9 @@ def _printed_equation_tags(truth: PaperTruth, pages: list[dict], index: Statemen
 # Same equation patterns as ReferenceDetector / cauchy_logic.detection.
 # The parenthesis pattern is applied before the statement-word rewrite so a
 # printed "(4)" still counts as a tag; best_reference then says what the app
-# opens there. "Equation 4" is the capital-only word form from detection().
+# opens there. "equation 4" is the word form from detection(), either case.
 _ALIGN_EQUATION = re.compile(EQUATION)
-_ALIGN_EQUATION_WORD = re.compile(r"\bEquation\s+([A-Z](?:\.\d+)+|\d+(?:\.\d+)*)\b")
+_ALIGN_EQUATION_WORD = re.compile(EQUATION_WORD)
 _ALIGN_WORD = re.compile(r"[A-Za-z\ufb00\ufb01\ufb02\ufb03\ufb04]{3,}")
 _ALIGN_BREAK = re.compile(r"[.?!](?=\s+[A-Z])")
 
@@ -637,7 +645,7 @@ def _printed_tag_alignments(truth: PaperTruth, pages: list[dict], index: Stateme
         number = mention.number
         if re.search(rf"\(\s*{re.escape(number)}[a-z]?\s*\)", folded):
             continue
-        if re.search(rf"\bEquation\s+{re.escape(number)}\b", folded):
+        if re.search(equation_word_surface(number), folded):
             continue
         phrase = _align_phrase(mention.snippet)
         if phrase is None:

@@ -134,6 +134,16 @@ EQUATION = (
     r"(?i:(?:\bby\b|\bsee\b|\bfrom\b|\beq(?:uation)?\.?\s*))?"
     r"\(\s*([A-Z](?:\.\d+)+|\d+(?:\.\d+)*)(?i:([a-z]))?\s*\)"
 )
+# "Equation 3.4" and "the equation 5.1" name the tag without parentheses.
+# "Equations 3" does not. A number glued to a bracket, as in the Painlevé
+# name "equation 2[...]", is not a reference. The letter in "(A.1)" stays
+# uppercase. The declaration filter ignores a match with no parenthesis.
+EQUATION_WORD = r"(?i:\bequation\s+)([A-Z](?:\.\d+)+|\d+(?:\.\d+)*)\b(?!\[)"
+
+
+def equation_word_surface(number: str) -> str:
+    """Printed "equation N" for this number. Same rule as EQUATION_WORD."""
+    return rf"(?i:\bequation\s+){re.escape(number)}(?!\.\d)(?!\d)\b(?!\[)"
 # The closing parenthesis must not continue a factor, as in "(2a)1/q".
 _BARE_PART = re.compile(r"\(\s*(\d+)([a-z])\s*\)(?!\w)")
 FIGURE = fold_ligatures(r"(?i)\bfig(?:ure)?\.?\s*(\d+(?:\.\d+)*)(?:[a-z](?:,[a-z])?)?\b")
@@ -407,10 +417,11 @@ def detection(text: str, profile: str = "main") -> Detection:
                     continue
         raw.append(Match("equation", number, found.start(), found.end(), found.group(0)))
 
-    # "Equation 3.4" names the tag without parentheses. "equation 3.4" in
-    # running prose and "Equations 3" do not. The declaration filter ignores
-    # a match with no parenthesis, so this stays a reference.
-    for found in re.finditer(r"\bEquation\s+([A-Z](?:\.\d+)+|\d+(?:\.\d+)*)\b", text):
+    # "Equation 3.4" and "the equation 5.1" name the tag without parentheses.
+    # "Equations 3" does not, and neither does "equation 2[...]". The
+    # declaration filter ignores a match with no parenthesis, so this stays
+    # a reference.
+    for found in re.finditer(EQUATION_WORD, text):
         raw.append(Match("equation", found.group(1), found.start(), found.end(), found.group(0)))
 
     for found in patterns["figure"].finditer(text):

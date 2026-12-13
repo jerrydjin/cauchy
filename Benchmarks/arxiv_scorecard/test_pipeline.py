@@ -2149,6 +2149,174 @@ class PrintedStatementAlignmentTests(unittest.TestCase):
         self.assertEqual(card["wrong_links"], 0)
 
 
+class PrintedKindAlignmentTests(unittest.TestCase):
+    """Synthetic text. A printed statement kind opens the one indexed statement
+    with that number. An equation number is not that statement."""
+
+    def score(self, mentions: list, text: str, declarations: list | None = None) -> dict:
+        from ground_truth import Declaration, PaperTruth, SectionInfo
+        from score import score_profile
+
+        declared = declarations if declarations is not None else [
+            Declaration("lemma", "3.7", None, 0),
+        ]
+        truth = PaperTruth(
+            mentions=mentions,
+            declarations=declared,
+            sections=[SectionInfo("1", "Introduction", 1)],
+        )
+        pages = [{"page_index": 0, "text": text}]
+        return score_profile(truth, pages, "main", use_structure=False)
+
+    def mention(self, number: str, snippet: str, kind: str = "lemma"):
+        from ground_truth import Mention
+
+        return Mention(kind, number, "named", kind, False, snippet, "S1")
+
+    def test_lookup_opens_the_only_statement_with_that_number(self) -> None:
+        from cauchy_logic import IndexedStatement, StatementIndex
+
+        index = StatementIndex()
+        index.add(IndexedStatement("lemma", "3.7", 0, "Let A be finite."))
+        index.add(IndexedStatement("equation", "3.7", 0, "(3.7)"))
+        opened = index.lookup("theorem", "3.7")
+        self.assertIsNotNone(opened)
+        self.assertEqual(opened.kind, "lemma")
+        self.assertEqual(opened.number, "3.7")
+        self.assertEqual(index.lookup("lemma", "3.7").kind, "lemma")
+        self.assertEqual(index.lookup("equation", "3.7").kind, "equation")
+        self.assertIsNone(index.lookup("definition", "1.2"))
+
+        index.add(IndexedStatement("theorem", "3.7", 0, "Let A be a group."))
+        self.assertEqual(index.lookup("theorem", "3.7").kind, "theorem")
+        self.assertIsNone(index.lookup("proposition", "3.7"))
+
+        equation = StatementIndex()
+        equation.add(IndexedStatement("equation", "1.2", 0, "(1.2)"))
+        self.assertIsNone(equation.lookup("definition", "1.2"))
+
+    def test_a_printed_theorem_aligns_to_the_indexed_lemma(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [
+                self.mention(
+                    "3.7",
+                    "The argument, suggesting Lemma \ue0003.7\ue000 and Austin Christian today, continues.",
+                ),
+                self.mention(
+                    "3.7",
+                    "Lemma \ue0003.7\ue000 states the claim is short enough for the index.",
+                ),
+            ],
+            "\n".join([
+                "Lemma 3.7. The claim is short enough.",
+                "The argument, suggesting Theorem 3.7 and Austin Christian today, continues.",
+            ]),
+            [Declaration("lemma", "3.7", None, 0)],
+        )
+        aligned = card["kind_variant_aligned"]
+        self.assertEqual(aligned["resolved"], 1)
+        self.assertEqual(aligned["wrong_links"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 0)
+        self.assertEqual(card["correct"], 1)
+        self.assertEqual(aligned["resolved_refs"][0]["printed"], "Theorem 3.7")
+        self.assertEqual(aligned["resolved_refs"][0]["printed_kind"], "theorem")
+
+    def test_a_parenthetical_theorem_aligns_to_the_indexed_lemma(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [
+                self.mention(
+                    "2.3",
+                    "which implies Lemma \ue000(2.3)\ue000 via the bound shown earlier today.",
+                ),
+                self.mention(
+                    "2.3",
+                    "Lemma \ue0002.3\ue000 states the claim is short enough for the index.",
+                ),
+            ],
+            "\n".join([
+                "Lemma 2.3. The claim is short enough.",
+                "which implies Theorem (2.3) via the bound shown earlier today.",
+            ]),
+            [Declaration("lemma", "2.3", None, 0)],
+        )
+        aligned = card["kind_variant_aligned"]
+        self.assertEqual(aligned["resolved"], 1)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 0)
+        self.assertEqual(aligned["resolved_refs"][0]["printed"], "Theorem (2.3)")
+
+    def test_both_kinds_indexed_does_not_align(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [
+                self.mention(
+                    "3.7",
+                    "The argument, suggesting Lemma \ue0003.7\ue000 and Austin Christian today, continues.",
+                ),
+                self.mention(
+                    "3.7",
+                    "Lemma \ue0003.7\ue000 states the claim is short enough for the index.",
+                ),
+            ],
+            "\n".join([
+                "Lemma 3.7. The claim is short enough.",
+                "Theorem 3.7. Another claim is short enough.",
+                "The argument, suggesting Theorem 3.7 and Austin Christian today, continues.",
+            ]),
+            [
+                Declaration("lemma", "3.7", None, 0),
+                Declaration("theorem", "3.7", None, 1),
+            ],
+        )
+        self.assertEqual(card["kind_variant_aligned"]["resolved"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+
+    def test_a_different_number_is_not_a_wrong_link(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [self.mention(
+                "9",
+                "which implies Lemma \ue0009\ue000 via the bound shown earlier today.",
+            )],
+            "\n".join([
+                "Theorem 2.1. The claim is short enough.",
+                "which implies Theorem 2.1 via the bound shown earlier today.",
+            ]),
+            [Declaration("theorem", "2.1", None, 0)],
+        )
+        self.assertEqual(card["kind_variant_aligned"]["resolved"], 0)
+        self.assertEqual(card["statement_number_aligned"]["resolved"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["extraction_misses"], 1)
+
+    def test_definition_paren_does_not_open_the_equation(self) -> None:
+        from ground_truth import Declaration
+
+        card = self.score(
+            [self.mention(
+                "1.2",
+                "see the Definition \ue000(1.2)\ue000 discussed by Austin Christian later today.",
+                kind="definition",
+            )],
+            "\n".join([
+                "(1.2)",
+                "see the Definition (1.2) discussed by Austin Christian later today.",
+            ]),
+            [Declaration("equation", "1.2", None, 0)],
+        )
+        self.assertEqual(card["kind_variant_aligned"]["resolved"], 0)
+        self.assertEqual(card["wrong_links"], 0)
+        self.assertEqual(card["correct"], 0)
+
+
 class SectionListMentionTests(unittest.TestCase):
     """Synthetic lines only. A section list names every printed number."""
 

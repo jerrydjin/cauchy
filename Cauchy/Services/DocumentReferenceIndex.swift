@@ -424,8 +424,27 @@ final class DocumentReferenceIndex {
     /// index from the one it already turned into rows.
     private(set) var generation = 0
 
+    /// Statement kinds that share one number. An equation or a figure is
+    /// never this fallback: "Definition (1.2)" stays closed when only
+    /// equation 1.2 is indexed. Same set as `STATEMENT_KINDS`.
+    private static let sharedNumberKinds: Set<ReferenceKind> = [
+        .theorem, .lemma, .proposition, .corollary, .definition,
+        .exercise, .example, .remark, .proof,
+    ]
+
     func lookup(_ reference: DetectedReference) -> IndexedReference? {
-        entries[reference.key]
+        if let exact = entries[reference.key] {
+            return exact
+        }
+        // "Theorem 3.7" opens Lemma 3.7 when that lemma is the only statement
+        // with number 3.7. Two statements stay closed.
+        guard Self.sharedNumberKinds.contains(reference.kind) else { return nil }
+        let siblings = entries.values.filter {
+            $0.reference.number == reference.number
+                && Self.sharedNumberKinds.contains($0.reference.kind)
+        }
+        guard siblings.count == 1 else { return nil }
+        return siblings[0]
     }
 
     var referenceKeys: Set<ReferenceKey> { Set(entries.keys) }

@@ -17,8 +17,12 @@
   printed is aligned to the single equation tag in its PDF sentence; opening
   any other indexed statement there is a wrong link. An HTML theorem, lemma,
   or definition whose number is not printed is aligned the same way when the
-  words around it contain one statement of that kind. A resolved alignment is
-  reported on its own line and is not an answer-key match.
+  words around it contain one statement of that kind. A printed statement of
+  another kind with that same number opens the one indexed statement of the
+  number; the HTML mention is resolved on its own line. Two indexed
+  statements with the number, or an equation, stay unresolved and are not
+  wrong links. A resolved alignment is reported on its own line and is not
+  an answer-key match.
 - No indexed statement that the HTML does not declare, unless the PDF text
   prints that statement as a heading. A heading starts a line: "Proposition
   3.2.", "Proposition 3.2 (Name)", "Proposition 3.2:", or "3.2. Proposition."
@@ -41,6 +45,7 @@ from cauchy_logic import (
     Match,
     OutlineNode,
     PageSnapshot,
+    STATEMENT_KINDS,
     StatementIndex,
     Structure,
     _external_citation_spans,
@@ -900,6 +905,116 @@ def _printed_statement_alignments(
     return report
 
 
+def _kind_variant_tokens(text: str, profile: str) -> list[tuple]:
+    """Statement tags of every indexed kind, plus neighbor words.
+
+    Theorem, lemma, proposition, corollary, definition, remark, example,
+    exercise, and proof are tags. An equation tag is not: "Definition (1.2)"
+    must not be read as equation 1.2. Words inside a tag are dropped, so the
+    kind word is not a neighbor.
+    """
+    events: list[tuple] = []
+    for match in all_references(text, profile):
+        if match.kind not in STATEMENT_KINDS:
+            continue
+        events.append((match.start, 1, "tag", match.kind, match.number, match.start, match.end))
+    for match in _ALIGN_WORD.finditer(text):
+        events.append((
+            match.start(), 2, "word", "", ascii_ligatures(match.group(0)).lower(), match.start(), match.end(),
+        ))
+    events.sort(key=lambda item: (item[0], item[1]))
+    tags = [item for item in events if item[2] == "tag"]
+    cleaned = []
+    for item in events:
+        if item[2] == "word" and any(tag[5] <= item[0] < tag[6] for tag in tags):
+            continue
+        cleaned.append(item)
+    return cleaned
+
+
+def _printed_kind_alignments(
+    truth: PaperTruth,
+    pages: list[dict],
+    index: StatementIndex,
+    profile: str,
+) -> dict:
+    """Align an HTML statement to the other kind printed with its number.
+
+    The PDF says "Theorem 3.7" and the index has only Lemma 3.7. Hover opens
+    that lemma. The words around the HTML anchor must hit that printed tag
+    once, and lookup must return the HTML kind. A different number, two
+    statements with the number, or an equation stay an extraction miss and
+    are not wrong links. The credit leaves the extraction tally; it is not
+    an answer-key match.
+    """
+    report = _empty_alignment()
+    resolved_items: dict[tuple[str, str], list] = defaultdict(list)
+    page_tokens = [_kind_variant_tokens(page["text"], profile) for page in pages]
+    classified: list[tuple] = []
+    for mention in truth.mentions:
+        if mention.in_citation or mention.kind not in _STATEMENT_ALIGN_KINDS:
+            continue
+        phrase = _statement_phrase(mention.snippet, mention.kind)
+        if phrase is None:
+            continue
+        before, after = phrase
+        hits = []
+        for page_index, tokens in enumerate(page_tokens):
+            for token_index in _statement_phrase_hits(tokens, before, after):
+                token = tokens[token_index]
+                if token[3] == mention.kind or token[4] != mention.number:
+                    continue
+                hits.append((page_index, token))
+        if len(hits) != 1:
+            continue
+        classified.append((mention, *hits[0]))
+    spans: dict[tuple, list] = defaultdict(list)
+    for mention, page_index, token in classified:
+        spans[(page_index, token[5], token[6])].append((mention, page_index, token))
+    drop_resolved: dict[tuple[str, str], int] = defaultdict(int)
+    for group in spans.values():
+        if len(group) != 1:
+            report["ambiguous"] += len(group)
+            continue
+        mention, page_index, token = group[0]
+        opened = best_reference(pages[page_index]["text"], token[5], profile)
+        contains = opened is not None and opened.start <= token[5] < opened.end
+        if not contains or opened.kind != token[3] or opened.number != token[4]:
+            report["missed"] += 1
+            continue
+        entry = index.lookup(opened.kind, opened.number)
+        if (
+            entry is None
+            or not entry.body
+            or entry.kind != mention.kind
+            or entry.number != mention.number
+            or opened.kind == mention.kind
+        ):
+            report["missed"] += 1
+            continue
+        key = (mention.kind, mention.number)
+        raw = pages[page_index]["text"]
+        window = " ".join(raw[max(0, opened.start - 50) : opened.end + 50].split())
+        report["resolved"] += 1
+        drop_resolved[key] += 1
+        resolved_items[key].append({
+            "kind": mention.kind,
+            "number": mention.number,
+            "printed_kind": opened.kind,
+            "printed_number": opened.number,
+            "page": page_index + 1,
+            "text": window,
+            "printed": opened.text,
+        })
+        _add(
+            report["examples"],
+            f"HTML {mention.kind} {mention.number} aligned to printed {opened.kind} {opened.number}",
+        )
+    report["drop_resolved"] = dict(drop_resolved)
+    report["resolved_items"] = dict(resolved_items)
+    return report
+
+
 def score_profile(
     truth: PaperTruth,
     pages: list[dict],
@@ -928,9 +1043,12 @@ def score_profile(
     applied_wrong = 0
     statement_applied_resolved = 0
     statement_applied_wrong = 0
+    kind_applied_resolved = 0
+    kind_resolved_refs: list[dict] = []
     examples: dict[str, list] = {"missed": [], "wrong": [], "citation": []}
     aligned = _printed_tag_alignments(truth, pages, index, profile)
     statement_aligned = _printed_statement_alignments(truth, pages, index, profile)
+    kind_aligned = _printed_kind_alignments(truth, pages, index, profile)
     questions = _section_questions(truth, pages, structure)
     section_cache = {item["number"]: item["ok"] for item in questions["probed"]}
     for number in {item[1] for item in grouped if item[0] == "section"}:
@@ -952,11 +1070,15 @@ def score_profile(
         left = shortfall - take_resolved - take_wrong
         statement_resolved = min(statement_aligned["drop_resolved"].get(key, 0), left)
         statement_wrong = min(statement_aligned["drop_wrong"].get(key, 0), left - statement_resolved)
-        extraction_misses += left - statement_resolved - statement_wrong
+        after_statement = left - statement_resolved - statement_wrong
+        kind_resolved = min(kind_aligned["drop_resolved"].get(key, 0), after_statement)
+        extraction_misses += after_statement - kind_resolved
         applied_resolved += take_resolved
         applied_wrong += take_wrong
         statement_applied_resolved += statement_resolved
         statement_applied_wrong += statement_wrong
+        kind_applied_resolved += kind_resolved
+        kind_resolved_refs.extend(kind_aligned["resolved_items"].get(key, [])[:kind_resolved])
         wrong += take_wrong + statement_wrong
         for example in aligned["wrong_examples"].get(key, [])[:take_wrong]:
             _add(examples["wrong"], example)
@@ -1114,6 +1236,11 @@ def score_profile(
         "printed_equation_tags": printed_tags,
         "printed_tag_aligned": printed_tag_aligned,
         "statement_number_aligned": statement_number_aligned,
+        "kind_variant_aligned": {
+            "resolved": kind_applied_resolved,
+            "wrong_links": 0,
+            "resolved_refs": kind_resolved_refs,
+        },
         "equation_misses": equation_misses,
         "pdf_verified_declarations": pdf_verified,
         "pdf_verified_count": len(pdf_verified),

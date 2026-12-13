@@ -28,10 +28,13 @@ to ASCII before it is looked up.
   Main also reads the period-marked abbreviations Thm. Lem. Prop. Cor. and
   Def., including a list such as "Lem. 2, 3, and 4" and "Lem. (4)". The
   period is required: "Thm 3.2" and "lem (11)" stay unresolved, so a
-  parenthesized equation is not read as a statement. A lowercase full
+  parenthesized equation is not read as a statement.   A lowercase full
   word is the noun: "the definition (3.2)" is equation 3.2, while
   "Definition (2.5)" keeps the capital and stays a definition. Hover still
   allows the period to be omitted.
+  A printed statement whose own kind is not indexed opens the single
+  indexed statement with that number. Equation and figure numbers are
+  not that fallback, so "Definition (1.2)" does not open equation 1.2.
   A candidate that continues the previous line is not indexed. "step 2 of"
   then "Lemma 7. Since..." is a wrapped mention. "B" then "(2)" then "n+1"
   is a superscript, and "(1)" between a one-digit row and a control-character
@@ -1002,6 +1005,15 @@ def _body_on_next_page(text: str, match: Match, following: str) -> str | None:
     return _clipped_continuation("\n".join(lines[start:]))
 
 
+# Kinds that share one printed number. Equation and figure are excluded:
+# "Definition (1.2)" must not open equation 1.2. Same set as
+# DocumentReferenceIndex.lookup.
+STATEMENT_KINDS = frozenset({
+    "theorem", "lemma", "proposition", "corollary", "definition",
+    "exercise", "example", "remark", "proof",
+})
+
+
 @dataclass
 class IndexedStatement:
     kind: str
@@ -1025,7 +1037,20 @@ class StatementIndex:
         return len(self.entries)
 
     def lookup(self, kind: str, number: str) -> IndexedStatement | None:
-        return self.entries.get((kind, number))
+        exact = self.entries.get((kind, number))
+        if exact is not None:
+            return exact
+        # "Theorem 3.7" opens Lemma 3.7 when that lemma is the only statement
+        # with number 3.7. Two statements, or an equation, stay closed.
+        if kind not in STATEMENT_KINDS:
+            return None
+        siblings = [
+            entry for entry in self.entries.values()
+            if entry.number == number and entry.kind in STATEMENT_KINDS
+        ]
+        if len(siblings) == 1:
+            return siblings[0]
+        return None
 
     def add(self, statement: IndexedStatement) -> None:
         key = (statement.kind, statement.number)

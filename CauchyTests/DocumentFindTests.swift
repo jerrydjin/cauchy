@@ -691,6 +691,39 @@ final class DocumentFindTests: XCTestCase {
         XCTAssertFalse(exact.contains { $0.reference.number == "12" })
     }
 
+    @MainActor
+    func testLookupOpensTheOnlyStatementWithThatNumber() {
+        let index = DocumentReferenceIndex()
+        index.replace(with: DocumentReferenceIndexSnapshot(entries: [
+            ReferenceKey(kind: .lemma, number: "3.7"): indexed(.lemma, "3.7", "Let A be finite."),
+            ReferenceKey(kind: .equation, number: "3.7"): indexed(.equation, "3.7", "(3.7)"),
+        ], pageCount: 2))
+
+        let opened = index.lookup(DetectedReference(kind: .theorem, number: "3.7"))
+        XCTAssertEqual(opened?.reference.kind, .lemma)
+        XCTAssertEqual(opened?.reference.number, "3.7")
+        XCTAssertEqual(
+            index.lookup(DetectedReference(kind: .lemma, number: "3.7"))?.reference.kind,
+            .lemma
+        )
+        XCTAssertEqual(
+            index.lookup(DetectedReference(kind: .equation, number: "3.7"))?.reference.kind,
+            .equation
+        )
+        XCTAssertNil(index.lookup(DetectedReference(kind: .definition, number: "1.2")))
+
+        index.replace(with: DocumentReferenceIndexSnapshot(entries: [
+            ReferenceKey(kind: .lemma, number: "3.7"): indexed(.lemma, "3.7", "Let A be finite."),
+            ReferenceKey(kind: .theorem, number: "3.7"): indexed(.theorem, "3.7", "Let A be a group."),
+        ], pageCount: 2))
+        XCTAssertEqual(
+            index.lookup(DetectedReference(kind: .theorem, number: "3.7"))?.reference.kind,
+            .theorem
+        )
+        XCTAssertNil(index.lookup(DetectedReference(kind: .proposition, number: "3.7")))
+        XCTAssertNil(index.lookup(DetectedReference(kind: .equation, number: "3.7")))
+    }
+
     private func entry(
         _ kind: ReferenceKind,
         _ number: String,
